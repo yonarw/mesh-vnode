@@ -388,6 +388,17 @@ def test_the_web_ui_refuses_our_own_virtual_node(api):
     assert "upstream_host" not in vnode.db.prefs()
 
 
+# ------------------------------------------------------ pinned and hidden
+
+
+def test_chats_can_be_pinned_and_hidden(api):
+    http, _ = api
+    body = {"pinned": ["ch:1"], "hidden": ["ch:0", f"dm:{FRIEND}"]}
+    prefs = http.put("/api/prefs", json=body).json()
+    assert (prefs["pinned"], prefs["hidden"]) == (body["pinned"], body["hidden"])
+    assert http.put("/api/prefs", json={"pinned": ["nonsense"]}).status_code == 422
+
+
 # ------------------------------------------------------------- clear data
 
 

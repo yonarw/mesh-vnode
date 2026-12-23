@@ -27,7 +27,7 @@ from typing import Any
 
 from . import protocol as proto
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 SCHEMA = """
 PRAGMA journal_mode=WAL;
@@ -203,6 +203,13 @@ CREATE TABLE IF NOT EXISTS exchanges (
 CREATE INDEX IF NOT EXISTS exchanges_node ON exchanges(node_num, ts);
 CREATE INDEX IF NOT EXISTS exchanges_open ON exchanges(status, packet_id);
 
+-- How far each conversation has been read in the web UI. The row with the
+-- empty key covers every conversation: it marks what an upgrade found.
+CREATE TABLE IF NOT EXISTS conversation_reads (
+    key TEXT PRIMARY KEY,            -- "ch:<index>" or "dm:<node_num>"
+    seq INTEGER NOT NULL
+);
+
 -- Settings made in the web UI (node address, map key, muted conversations,
 -- telemetry layout). JSON values. They override the VNODE_* environment, and
 -- a command-line flag overrides them.
@@ -277,6 +284,11 @@ class Database:
             # Version 1 also stored position, node info and telemetry packets.
             self._conn.execute("DELETE FROM packets WHERE portnum != ?", (proto.PORT_TEXT,))
             self._backfill_reply_fields()
+        if version < 5:
+            self._conn.execute(
+                "INSERT OR REPLACE INTO conversation_reads "
+                "SELECT '', COALESCE(MAX(seq), 0) FROM packets"
+            )
 
     def _backfill_reply_fields(self) -> None:
         """Fill reply_id/emoji for rows stored before those columns existed,
@@ -320,7 +332,7 @@ class Database:
             self._commit()
             return cur
 
-    def _query(self, sql: str, params: Sequence[Any] = ()) -> list[sqlite3.Row]:
+    def _query(self, sql: str, params: Sequence[Any] | dict[str, Any] = ()) -> list[sqlite3.Row]:
         with self._lock:
             return self._conn.execute(sql, params).fetchall()
 
@@ -486,15 +498,49 @@ class Database:
         params.append(limit)
         return self._query(sql, params)
 
-    def dm_peers(self, my_num: int) -> list[sqlite3.Row]:
-        """Everyone we have direct messages with, most recent first, with the
-        latest text (SQLite takes bare columns from the MAX() row)."""
-        return self._query(
-            "SELECT CASE WHEN from_num = ? THEN to_num ELSE from_num END AS node_num, "
-            "COUNT(*) AS count, MAX(rx_time) AS last_time, text AS last_text "
-            "FROM packets WHERE portnum = ? AND emoji = 0 AND to_num != ? "
-            "GROUP BY node_num ORDER BY last_time DESC",
-            (my_num, proto.PORT_TEXT, proto.BROADCAST_NUM),
+    def conversations(self, my_num: int) -> dict[str, sqlite3.Row]:
+        """Every channel and direct conversation with messages, most recent
+        first, by its key: the latest message (SQLite takes bare columns from
+        the MAX() row) and how many are unread. A message we sent, from any
+        app, marks everything before it as read."""
+        found = self._query(
+            """
+            WITH texts AS (
+                SELECT seq, rx_time, text, from_num,
+                       CASE WHEN to_num = :all THEN 'ch:' || channel
+                            WHEN from_num = :me THEN 'dm:' || to_num
+                            ELSE 'dm:' || from_num END AS key
+                FROM packets WHERE portnum = :port AND emoji = 0
+            ), seen AS (
+                SELECT key, MAX(seq) AS seq FROM (
+                    SELECT key, seq FROM texts WHERE from_num = :me
+                    UNION ALL SELECT key, seq FROM conversation_reads
+                ) GROUP BY key
+            )
+            SELECT t.key, COUNT(*) AS count, MAX(t.seq) AS last_seq,
+                   t.rx_time AS last_time, t.text AS last_text, t.from_num AS last_from,
+                   SUM(t.from_num != :me AND t.seq > MAX(COALESCE(s.seq, 0), :floor)) AS unread
+            FROM texts t LEFT JOIN seen s ON s.key = t.key
+            GROUP BY t.key ORDER BY last_seq DESC
+            """,
+            {
+                "all": proto.BROADCAST_NUM,
+                "me": my_num,
+                "port": proto.PORT_TEXT,
+                "floor": self._read_floor(),
+            },
+        )
+        return {r["key"]: r for r in found}
+
+    def _read_floor(self) -> int:
+        row = self._query("SELECT seq FROM conversation_reads WHERE key = ''")
+        return row[0]["seq"] if row else 0
+
+    def mark_read(self, key: str, seq: int) -> None:
+        self._exec(
+            "INSERT INTO conversation_reads(key, seq) VALUES (?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET seq = MAX(seq, excluded.seq)",
+            (key, seq),
         )
 
     def count_traffic(self, rx_time: int, portnum: int) -> None:
@@ -546,6 +592,7 @@ class Database:
         "events",
         "clients",
         "exchanges",
+        "conversation_reads",
     )
 
     def clear_preview(self) -> dict[str, int]:

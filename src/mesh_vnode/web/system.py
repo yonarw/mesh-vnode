@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field, field_validator
 from .. import __version__
 from ..app import VNodeApp
 from ..upstream import is_own_virtual_node
-from .common import Vnode, rows
+from .common import CONVERSATION_KEY, Vnode, rows
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +25,7 @@ MAP_STYLES: dict[str, tuple[str, ...]] = {
     "carto": ("dark-matter", "positron", "voyager"),
 }
 DisplayMode = Literal["graph", "number", "hidden"]
+ConversationKey = Annotated[str, Field(pattern=CONVERSATION_KEY)]
 
 
 def map_choice(stored: dict[str, Any]) -> tuple[str, str]:
@@ -63,8 +64,9 @@ class PrefsPatch(BaseModel):
     carto_api_key: str | None = Field(default=None, max_length=200)
     map_provider: MapProvider | None = None
     map_style: str | None = None
-    # Conversation keys: "ch:<index>" or "dm:<node_num>".
-    muted: list[str] | None = None
+    muted: list[ConversationKey] | None = None
+    pinned: list[ConversationKey] | None = None
+    hidden: list[ConversationKey] | None = None
     # Telemetry widget id -> how it is shown.
     telemetry_display: dict[str, DisplayMode] | None = None
     allow_admin: bool | None = None
@@ -146,6 +148,8 @@ def prefs_view(vnode: VNodeApp) -> dict[str, Any]:
         "map_provider": map_provider,
         "map_style": map_style,
         "muted": stored.get("muted", []),
+        "pinned": stored.get("pinned", []),
+        "hidden": stored.get("hidden", []),
         "telemetry_display": stored.get("telemetry_display", {}),
         "allow_admin": vnode.server.allow_admin,
         "app_forward": vnode.server.forward_policy,

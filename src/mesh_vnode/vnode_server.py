@@ -112,7 +112,7 @@ class VNodeServer:
         with contextlib.suppress(ValueError):
             self._listeners.remove(cb)
 
-    def _notify(self, event: str, payload: dict[str, Any]) -> None:
+    def notify(self, event: str, payload: dict[str, Any]) -> None:
         for cb in list(self._listeners):
             try:
                 cb(event, payload)
@@ -152,7 +152,7 @@ class VNodeServer:
         # Only stored packets (text) are worth waking the web UI for; on a busy
         # mesh every position and telemetry packet would refetch every view.
         if seq is not None:
-            self._notify("packet", {"seq": seq})
+            self.notify("packet", {"seq": seq})
 
     def mirror_outgoing(self, pkt, seq: int, exclude: int | None = None) -> None:
         """Show every connected app a message we sent, as it happens.
@@ -165,7 +165,7 @@ class VNodeServer:
         for other in list(self.clients.values()):
             if other.cid != exclude:
                 self._deliver(other, mirror, seq)
-        self._notify("packet", {"seq": seq})
+        self.notify("packet", {"seq": seq})
 
     def _deliver(self, client: ClientSession, raw: bytes, seq: int | None) -> None:
         if not client.live:
@@ -230,7 +230,7 @@ class VNodeServer:
         self.db.log_event(
             "info", "client", f"connected {client.peer} key={key} cursor={client.cursor}"
         )
-        self._notify("client", {"action": "connect", **client.info()})
+        self.notify("client", {"action": "connect", **client.info()})
 
         try:
             while True:
@@ -259,7 +259,7 @@ class VNodeServer:
                 "vnode: client %s disconnected (sent=%d recv=%d)", cid, client.sent, client.received
             )
             self.db.log_event("info", "client", f"disconnected {client.peer}")
-            self._notify("client", {"action": "disconnect", **client.info()})
+            self.notify("client", {"action": "disconnect", **client.info()})
 
     async def _handle_to_radio(self, client: ClientSession, payload: bytes) -> None:
         try:
@@ -367,7 +367,7 @@ class VNodeServer:
 
         row = await asyncio.to_thread(store)
         if row is not None:
-            self._notify("exchange", row)
+            self.notify("exchange", row)
 
     async def _forward_admin(self, client: ClientSession, pkt, payload: bytes) -> None:
         """Admin messages: reads and node flags pass, anything else is dropped.
@@ -428,7 +428,7 @@ class VNodeServer:
                 "remove_ignored_node": {"is_ignored": False},
             }[flag_variant]
             await asyncio.to_thread(self.upstream.note_node_flags, node_num, **flags)
-            self._notify("nodes", {"node_num": node_num, **flags})
+            self.notify("nodes", {"node_num": node_num, **flags})
 
     def _apply_from_zero_fix(self, client: ClientSession, payload: bytes, pkt) -> bytes:
         """Stamp our node number into a packet the client sent with from=0.
@@ -536,7 +536,7 @@ class VNodeServer:
         self.db.set_client_cursor(client.key, client.cursor)
         client.live = True
         await self._drain(client)
-        self._notify("client", {"action": "configured", **client.info()})
+        self.notify("client", {"action": "configured", **client.info()})
 
     @staticmethod
     def _captured_node_num(frames) -> int | None:

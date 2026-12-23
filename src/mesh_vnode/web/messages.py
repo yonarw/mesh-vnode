@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from .. import protocol as proto
 from ..app import VNodeApp
-from .common import Names, Vnode, require_upstream, rows
+from .common import CONVERSATION_KEY, Names, Vnode, require_upstream, rows
 
 router = APIRouter()
 
@@ -119,19 +119,53 @@ def message_details(vnode: Vnode, seq: int) -> dict[str, Any]:
 
 @router.get("/conversations")
 def conversations(vnode: Vnode) -> dict[str, Any]:
+    """Every channel, and everyone there are direct messages with."""
     names = Names(vnode.db)
+    found = vnode.db.conversations(vnode.upstream.my_node_num or 0)
+
+    def summary(key: str) -> dict[str, Any]:
+        row = found.get(key)
+        return {
+            "count": row["count"] if row else 0,
+            "unread": row["unread"] if row else 0,
+            "last_time": row["last_time"] if row else None,
+            "last_text": row["last_text"] if row else None,
+            "last_from": row["last_from"] if row else None,
+            "last_sender": names.label(row["last_from"]) if row else None,
+        }
+
     direct = []
-    for peer in vnode.db.dm_peers(vnode.upstream.my_node_num or 0):
-        node = names.nodes.get(peer["node_num"])
+    for key in found:
+        kind, _, num = key.partition(":")
+        if kind != "dm":
+            continue
+        name = names.label(int(num))
         direct.append(
             {
-                **dict(peer),
-                "long_name": node["long_name"] if node else None,
-                "short_name": node["short_name"] if node else None,
-                "node_id": proto.node_id(peer["node_num"]),
+                "node_num": int(num),
+                "long_name": name["long"],
+                "short_name": name["short"],
+                "node_id": name["id"],
+                **summary(key),
             }
         )
-    return {"channels": channels(vnode), "direct": direct}
+    return {
+        "channels": [{**c, **summary(f"ch:{c['index']}")} for c in channels(vnode)],
+        "direct": direct,
+    }
+
+
+class ReadRequest(BaseModel):
+    key: str = Field(pattern=CONVERSATION_KEY)
+    # The newest message on screen.
+    seq: int = Field(ge=0)
+
+
+@router.post("/conversations/read")
+async def mark_read(vnode: Vnode, req: ReadRequest) -> dict[str, str]:
+    await asyncio.to_thread(vnode.db.mark_read, req.key, req.seq)
+    vnode.server.notify("read", {"key": req.key})
+    return {"status": "ok"}
 
 
 @router.post("/send")

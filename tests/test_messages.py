@@ -281,3 +281,72 @@ def test_the_text_limit_counts_bytes_not_characters():
     SendRequest(text="a" * 228)
     with pytest.raises(ValueError):
         SendRequest(text="ä" * 115)
+
+
+# --------------------------------------------------------- read and unread
+
+
+def unread(http):
+    found = http.get("/api/conversations").json()
+    channels = {f"ch:{c['index']}": c["unread"] for c in found["channels"]}
+    return channels | {f"dm:{d['node_num']}": d["unread"] for d in found["direct"]}
+
+
+def test_messages_are_unread_until_marked_read(client):
+    http, db = client
+    first = put(db, text_packet(FRIEND, 0x800, "one", to=ME))
+    put(db, text_packet(FRIEND, 0x801, "two", to=ME))
+    key = f"dm:{FRIEND}"
+    assert unread(http)[key] == 2
+    http.post("/api/conversations/read", json={"key": key, "seq": first})
+    assert unread(http)[key] == 1
+
+
+def test_reading_never_goes_backwards(client):
+    http, db = client
+    first = put(db, text_packet(FRIEND, 0x810, "one", to=ME))
+    last = put(db, text_packet(FRIEND, 0x811, "two", to=ME))
+    for seq in (last, first):
+        http.post("/api/conversations/read", json={"key": f"dm:{FRIEND}", "seq": seq})
+    assert unread(http)[f"dm:{FRIEND}"] == 0
+
+
+def test_answering_from_any_app_marks_the_chat_read(client):
+    http, db = client
+    put(db, text_packet(FRIEND, 0x820, "question", to=ME))
+    put(db, text_packet(ME, 0x821, "answer", to=FRIEND), origin="192.0.2.5")
+    assert unread(http)[f"dm:{FRIEND}"] == 0
+
+
+def test_reactions_are_not_unread_messages(client):
+    http, db = client
+    put(db, text_packet(ME, 0x830, "hi", to=FRIEND), origin="webui")
+    put(db, text_packet(FRIEND, 0x831, "👍", to=ME, reply_id=0x830, emoji=1))
+    assert unread(http)[f"dm:{FRIEND}"] == 0
+
+
+def test_a_conversation_shows_who_wrote_last(client):
+    http, db = client
+    put(db, text_packet(FRIEND, 0x840, "hello", to=ME))
+    [direct] = http.get("/api/conversations").json()["direct"]
+    assert (direct["last_text"], direct["last_sender"]["short"]) == ("hello", "RR")
+
+
+def test_the_latest_of_several_messages_in_one_second_is_shown(client):
+    http, db = client
+    for i in range(3):
+        put(db, text_packet(FRIEND, 0x860 + i, f"line {i}", to=ME))
+    [direct] = http.get("/api/conversations").json()["direct"]
+    assert direct["last_text"] == "line 2"
+
+
+def test_an_upgrade_does_not_turn_the_history_unread(tmp_path):
+    path = tmp_path / "old.sqlite3"
+    db = Database(path)
+    put(db, text_packet(FRIEND, 0x850, "old", to=ME))
+    db._exec("UPDATE meta SET value = '4' WHERE key = 'schema_version'")
+    db.close()
+    db = Database(path)
+    put(db, text_packet(FRIEND, 0x851, "new", to=ME))
+    assert db.conversations(ME)[f"dm:{FRIEND}"]["unread"] == 1
+    db.close()

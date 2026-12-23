@@ -17,6 +17,9 @@ def get_vnode(conn: HTTPConnection) -> VNodeApp:
     return conn.app.state.vnode
 
 
+# "ch:<index>" or "dm:<node_num>", as preferences and links name a conversation.
+CONVERSATION_KEY = r"^(ch|dm):\d+$"
+
 Vnode = Annotated[VNodeApp, Depends(get_vnode)]
 
 
