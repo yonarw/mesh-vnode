@@ -183,7 +183,7 @@ export function TimeSeries({
                 strokeWidth={2}
                 dot={
                   lonely.size
-                    ? (p: { index: number; cx: number; cy: number }) =>
+                    ? (p: { index: number; cx?: number; cy?: number }) =>
                         lonely.has(p.index) ? (
                           <circle key={p.index} cx={p.cx} cy={p.cy} r={3} fill={s.color} />
                         ) : (

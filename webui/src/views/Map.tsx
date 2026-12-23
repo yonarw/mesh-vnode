@@ -4,7 +4,9 @@
  * centre of a grid cell; the circle around it is that cell, so the dot is not
  * read as more exact than it is. */
 
-import maplibregl, { type GeoJSONSource, type MapLayerMouseEvent } from "maplibre-gl";
+import * as maplibregl from "maplibre-gl";
+import type { GeoJSONSource, MapLayerMouseEvent } from "maplibre-gl";
+import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, useResource, type Node, type TrackPoint } from "../api";
@@ -23,6 +25,10 @@ import {
   useStoredState,
 } from "../ui";
 import NodeSheet from "./NodeSheet";
+
+// Without this maplibre looks for its worker beside our bundle, under a name
+// the build does not produce.
+maplibregl.setWorkerUrl(workerUrl);
 
 const HEARD = ["24h", "7d", "any"] as const;
 type Heard = (typeof HEARD)[number];
