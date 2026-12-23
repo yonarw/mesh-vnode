@@ -46,17 +46,29 @@ def nodes(vnode: Vnode) -> list[dict[str, Any]]:
     for n in out:
         n["has_public_key"] = bool(n.pop("public_key", None))
         n["is_local"] = n["node_num"] == my_num
-        n["tracked"] = bool(n["is_local"] or n["is_favorite"])
+        n["tracked"] = vnode.upstream.tracked(n["node_num"])
         n["node_id"] = n.get("node_id") or proto.node_id(n["node_num"])
     return out
 
 
 @router.get("/nodes/{node_num}/track")
 def track(
-    vnode: Vnode, node_num: int, hours: int = Query(24 * 7, ge=1, le=24 * 90)
+    vnode: Vnode, node_num: int, since: int = Query(0, ge=0), until: int | None = None
 ) -> list[dict[str, Any]]:
-    """Where a node has been. Kept for this node and the favourites only."""
-    return rows(vnode.db.track(node_num, int(time.time()) - hours * 3600))
+    """Where a node has been. Kept for this node, favourites and followed devices."""
+    return rows(vnode.db.track(node_num, since, until))
+
+
+@router.get("/tracks")
+def tracks(vnode: Vnode) -> list[dict[str, Any]]:
+    """The nodes with a track and the quarter hours it has points in."""
+    found: dict[int, list[int]] = {}
+    for row in vnode.db.track_index():
+        found.setdefault(row["node_num"], []).append(row["time"])
+    names = Names(vnode.db)
+    return [
+        {"node_num": num, "node": names.label(num), "times": times} for num, times in found.items()
+    ]
 
 
 @router.post("/nodes/{node_num}/favorite")

@@ -180,6 +180,8 @@ class Upstream:
         # Nodes whose telemetry is worth keeping besides our own. Read from the
         # node's favourites; refreshed whenever they change.
         self._favorites: set[int] = db.favorite_nums()
+        # Picked in the web UI to be followed on the map.
+        self.devices: set[int] = set()
 
         self._raw_sinks: list[RawSink] = []
         self._state_sinks: list[StateSink] = []
@@ -616,10 +618,12 @@ class Upstream:
     def favorites(self) -> set[int]:
         return self._favorites
 
-    def _tracked(self, node_num: int) -> bool:
-        """Is this node's telemetry worth storing? Ours and the favourites only:
-        on a mesh of hundreds of nodes the rest is noise."""
-        return node_num == self.my_node_num or node_num in self._favorites
+    def tracked(self, node_num: int) -> bool:
+        """Is this node's telemetry worth storing? Ours, the favourites and the
+        followed devices only: on a mesh of hundreds of nodes the rest is noise."""
+        return (
+            node_num == self.my_node_num or node_num in self._favorites or node_num in self.devices
+        )
 
     def _store_packet(
         self, packet: mesh_pb2.MeshPacket, raw: bytes, origin: str | None = None
@@ -701,8 +705,9 @@ class Upstream:
             return
         fields = proto.position_fields(pos, rx)
         self.db.upsert_node(from_num, {**fields, "last_heard": rx})
-        if self._tracked(from_num):
-            self.db.store_position(from_num, fields)
+        if self.tracked(from_num):
+            if self.db.store_position(from_num, {**fields, **proto.signal_fields(packet)}):
+                self._emit_event("position", {"node_num": from_num})
             quality = proto.position_quality(pos)
             if quality:
                 self.db.store_telemetry(from_num, rx, "gps", quality)
@@ -716,7 +721,7 @@ class Upstream:
             # The radio's own node counts cover its fixed-size database only;
             # ours go in beside them for comparison.
             values = {**values, **self.db.node_counts(rx - proto.ONLINE_WINDOW_S)}
-        if self._tracked(from_num):
+        if self.tracked(from_num):
             self.db.store_telemetry(from_num, rx, kind, values)
         if kind == "device":
             self.db.upsert_node(

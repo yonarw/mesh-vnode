@@ -25,6 +25,7 @@ class VNodeApp:
         self.server = VNodeServer(settings, self.db, self.upstream)
         self.apply_admin_pref()
         self.apply_forward_pref()
+        self.apply_devices_pref()
         self._prune_task: asyncio.Task | None = None
 
     @property
@@ -47,6 +48,9 @@ class VNodeApp:
         """What live traffic apps get; everything unless the web UI says less."""
         stored = self.db.prefs().get("app_forward") or {}
         self.server.forward_policy = {c: stored.get(c, "all") for c in proto.FORWARD_CATEGORIES}
+
+    def apply_devices_pref(self) -> None:
+        self.upstream.devices = {int(num) for num in self.db.prefs().get("devices") or {}}
 
     def upstream_target(self) -> tuple[str, int]:
         """The node address the web UI's settings call for."""

@@ -15,12 +15,13 @@ router = APIRouter()
 
 @router.get("/telemetry/nodes")
 def telemetry_nodes(vnode: Vnode) -> list[dict[str, Any]]:
-    """This node first, then the favourites: telemetry for anyone else is not stored."""
+    """This node first, then favourites and followed devices: telemetry for
+    anyone else is not stored."""
     my_num = vnode.upstream.my_node_num
     out = rows(vnode.db.telemetry_nodes())
     for r in out:
         r["is_local"] = r["node_num"] == my_num
-    out = [r for r in out if r["is_local"] or r["is_favorite"]]
+    out = [r for r in out if vnode.upstream.tracked(r["node_num"])]
     out.sort(key=lambda r: (not r["is_local"], -(r["last_time"] or 0)))
     return out
 

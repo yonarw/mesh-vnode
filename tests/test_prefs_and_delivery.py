@@ -354,6 +354,76 @@ def test_the_track_endpoint(api):
     assert point["latitude"] == 51.4769
 
 
+def position_packet(num, **radio):
+    pkt = mesh_pb2.MeshPacket(to=proto.BROADCAST_NUM, rx_time=1000, **radio)
+    pkt.__setattr__("from", num)
+    pkt.decoded.portnum = proto.PORT_POSITION
+    pkt.decoded.payload = mesh_pb2.Position(
+        latitude_i=514769000, longitude_i=-5000, precision_bits=32
+    ).SerializeToString()
+    return pkt
+
+
+def test_a_followed_device_gets_a_track_without_being_a_favourite(up):  # noqa: F811
+    up.devices = {FRIEND}
+    store(up, position_packet(FRIEND))
+    assert len(up.db.track(FRIEND, 0)) == 1
+    assert ("position", {"node_num": FRIEND}) in up.events
+
+
+def test_a_track_point_remembers_how_well_it_was_heard(up):  # noqa: F811
+    up.devices = {FRIEND}
+    store(up, position_packet(FRIEND, rx_snr=-7.5, rx_rssi=-110, hop_start=3, hop_limit=3))
+    [point] = up.db.track(FRIEND, 0)
+    assert (point["rx_snr"], point["rx_rssi"], point["hops"]) == (-7.5, -110, 0)
+
+
+def test_a_position_over_mqtt_says_nothing_about_the_signal(up):  # noqa: F811
+    up.devices = {FRIEND}
+    store(up, position_packet(FRIEND, via_mqtt=True, rx_snr=9, hop_start=3, hop_limit=3))
+    [point] = up.db.track(FRIEND, 0)
+    assert (point["rx_snr"], point["hops"]) == (None, None)
+
+
+def test_a_track_can_be_cut_to_a_day(api):
+    http, vnode = api
+    for t in (100, 200, 300):
+        vnode.db.store_position(FRIEND, {"latitude": t / 10, "longitude": 1, "position_time": t})
+    found = http.get(f"/api/nodes/{FRIEND}/track?since=200&until=300").json()
+    assert [p["time"] for p in found] == [200]
+
+
+def test_the_track_index_lists_quarter_hours_per_node(api):
+    http, vnode = api
+    for t in (900, 1000, 5000):
+        vnode.db.store_position(FRIEND, {"latitude": t / 100, "longitude": 1, "position_time": t})
+    [entry] = http.get("/api/tracks").json()
+    assert (entry["node_num"], entry["times"]) == (FRIEND, [900, 4500])
+
+
+def test_devices_are_followed_as_soon_as_they_are_saved(api):
+    http, vnode = api
+    prefs = http.put("/api/prefs", json={"devices": {str(FRIEND): "#3987e5"}}).json()
+    assert prefs["devices"] == {str(FRIEND): "#3987e5"}
+    assert vnode.upstream.devices == {FRIEND}
+    assert http.put("/api/prefs", json={"devices": {"x": "red"}}).status_code == 422
+
+
+def test_an_older_database_gains_the_signal_columns(tmp_path):
+    from mesh_vnode.db import Database
+
+    path = tmp_path / "old.sqlite3"
+    db = Database(path)
+    for column in ("rx_snr", "rx_rssi", "hops"):
+        db._exec(f"ALTER TABLE positions DROP COLUMN {column}")
+    db._exec("UPDATE meta SET value = '5' WHERE key = 'schema_version'")
+    db.close()
+    db = Database(path)
+    assert db.store_position(FRIEND, {"latitude": 1, "longitude": 1, "rx_snr": 3.5})
+    assert db.track(FRIEND, 0)[0]["rx_snr"] == 3.5
+    db.close()
+
+
 # ------------------------------------------------------------- admin pref
 
 

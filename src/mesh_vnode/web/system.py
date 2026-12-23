@@ -26,6 +26,8 @@ MAP_STYLES: dict[str, tuple[str, ...]] = {
 }
 DisplayMode = Literal["graph", "number", "hidden"]
 ConversationKey = Annotated[str, Field(pattern=CONVERSATION_KEY)]
+NodeNumber = Annotated[str, Field(pattern=r"^\d{1,10}$")]
+Color = Annotated[str, Field(pattern=r"^#[0-9a-f]{6}$")]
 
 
 def map_choice(stored: dict[str, Any]) -> tuple[str, str]:
@@ -69,6 +71,8 @@ class PrefsPatch(BaseModel):
     hidden: list[ConversationKey] | None = None
     # Telemetry widget id -> how it is shown.
     telemetry_display: dict[str, DisplayMode] | None = None
+    # Followed on the map: node number -> the colour of its track.
+    devices: dict[NodeNumber, Color] | None = None
     allow_admin: bool | None = None
     app_forward: AppForward | None = None
 
@@ -150,6 +154,7 @@ def prefs_view(vnode: VNodeApp) -> dict[str, Any]:
         "muted": stored.get("muted", []),
         "pinned": stored.get("pinned", []),
         "hidden": stored.get("hidden", []),
+        "devices": stored.get("devices", {}),
         "telemetry_display": stored.get("telemetry_display", {}),
         "allow_admin": vnode.server.allow_admin,
         "app_forward": vnode.server.forward_policy,
@@ -184,6 +189,8 @@ def put_prefs(vnode: Vnode, patch: PrefsPatch) -> dict[str, Any]:
         vnode.apply_admin_pref()
     if "app_forward" in given:
         vnode.apply_forward_pref()
+    if "devices" in given:
+        vnode.apply_devices_pref()
     if moves_upstream:
         vnode.upstream.retarget(*vnode.upstream_target())
     return prefs_view(vnode)

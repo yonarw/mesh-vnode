@@ -11,6 +11,7 @@ import asyncio
 import contextlib
 import itertools
 import logging
+import math
 import random
 import time
 
@@ -21,10 +22,11 @@ from .framing import FrameDecoder, encode_frame
 logger = logging.getLogger(__name__)
 
 MY_NUM = 0x433A1B2C
+BIKE = 0x55EE66FF
 PEERS = [
     (0x11AA22BB, "!11aa22bb", "Hilltop Relay", "RR"),
     (0x33CC44DD, "!33cc44dd", "Kitchen Table", "KT"),
-    (0x55EE66FF, "!55ee66ff", "Bike Tracker", "BT"),
+    (BIKE, "!55ee66ff", "Bike Tracker", "BT"),
 ]
 # Starred on the node, like a real node's favourites.
 FAVORITES = {0x11AA22BB, 0x33CC44DD}
@@ -397,6 +399,8 @@ class FakeNode:
             pkt.decoded.payload = tel.SerializeToString()
             out.append(fr.SerializeToString())
 
+        out.append(self._bike_position(counter))
+
         # Now and then somebody asks this node something. The firmware answers
         # by itself and never reports what it replied, so only the question is
         # ever seen - which is exactly what the web UI shows.
@@ -430,6 +434,31 @@ class FakeNode:
         fr.packet.decoded.payload = pos.SerializeToString()
         out.append(fr.SerializeToString())
         return out
+
+    def _bike_position(self, counter: int) -> bytes:
+        """The Bike Tracker riding laps, fainter the further out it gets and
+        out of direct reach at the far end."""
+        lap = counter / 200 * 2 * math.pi
+        far = (1 - math.cos(lap)) / 2
+        fr = mesh_pb2.FromRadio()
+        pkt = fr.packet
+        pkt.__setattr__("from", BIKE)
+        pkt.to = 0xFFFFFFFF
+        pkt.id = next(self._ids)
+        pkt.rx_time = int(time.time())
+        pkt.rx_snr = round(8 - 24 * far + random.uniform(-2, 2), 2)
+        pkt.rx_rssi = round(-60 - 60 * far)
+        pkt.hop_start = 3
+        pkt.hop_limit = 2 if far > 0.9 else 3
+        pkt.decoded.portnum = 3
+        pkt.decoded.payload = mesh_pb2.Position(
+            latitude_i=514769000 + round(250000 * math.sin(lap) + 40000 * math.sin(lap * 5)),
+            longitude_i=-5000 + round(900000 * far),
+            altitude=round(20 + 30 * far),
+            time=int(time.time()),
+            precision_bits=32,
+        ).SerializeToString()
+        return fr.SerializeToString()
 
     def _local_packet(self, portnum: int, payload: bytes) -> bytes:
         fr = mesh_pb2.FromRadio()

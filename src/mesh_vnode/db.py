@@ -27,7 +27,7 @@ from typing import Any
 
 from . import protocol as proto
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 SCHEMA = """
 PRAGMA journal_mode=WAL;
@@ -178,6 +178,9 @@ CREATE TABLE IF NOT EXISTS positions (
     longitude      REAL NOT NULL,
     altitude       INTEGER,
     precision_bits INTEGER,
+    rx_snr         REAL,               -- how well this report was heard here
+    rx_rssi        INTEGER,
+    hops           INTEGER,            -- 0: heard directly, so the signal is the node's own
     PRIMARY KEY (node_num, time)
 );
 
@@ -237,6 +240,13 @@ LEGACY_COLUMNS = [
     ("packets", "status_at", "INTEGER"),
 ]
 
+# Added with version 6.
+SIGNAL_COLUMNS = [
+    ("positions", "rx_snr", "REAL"),
+    ("positions", "rx_rssi", "INTEGER"),
+    ("positions", "hops", "INTEGER"),
+]
+
 # Delivery states in the order they may advance. A late "sent" must never
 # overwrite "delivered"; "failed" wins over anything short of delivered.
 STATUS_RANK = {"pending": 0, "sent": 1, "relayed": 2, "delivered": 3}
@@ -277,10 +287,7 @@ class Database:
 
     def _migrate(self, version: int) -> None:
         if version < 4:
-            for table, column, decl in LEGACY_COLUMNS:
-                existing = {r["name"] for r in self._conn.execute(f"PRAGMA table_info({table})")}
-                if column not in existing:
-                    self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+            self._add_columns(LEGACY_COLUMNS)
             # Version 1 also stored position, node info and telemetry packets.
             self._conn.execute("DELETE FROM packets WHERE portnum != ?", (proto.PORT_TEXT,))
             self._backfill_reply_fields()
@@ -289,6 +296,14 @@ class Database:
                 "INSERT OR REPLACE INTO conversation_reads "
                 "SELECT '', COALESCE(MAX(seq), 0) FROM packets"
             )
+        if version < 6:
+            self._add_columns(SIGNAL_COLUMNS)
+
+    def _add_columns(self, columns: list[tuple[str, str, str]]) -> None:
+        for table, column, decl in columns:
+            existing = {r["name"] for r in self._conn.execute(f"PRAGMA table_info({table})")}
+            if column not in existing:
+                self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
 
     def _backfill_reply_fields(self) -> None:
         """Fill reply_id/emoji for rows stored before those columns existed,
@@ -727,8 +742,8 @@ class Database:
                 return False
             self._conn.execute(
                 "INSERT OR REPLACE INTO positions"
-                "(node_num, time, latitude, longitude, altitude, precision_bits) "
-                "VALUES (?,?,?,?,?,?)",
+                "(node_num, time, latitude, longitude, altitude, precision_bits,"
+                " rx_snr, rx_rssi, hops) VALUES (?,?,?,?,?,?,?,?,?)",
                 (
                     node_num,
                     fields.get("position_time") or _now(),
@@ -736,16 +751,27 @@ class Database:
                     lon,
                     fields.get("altitude"),
                     fields.get("precision_bits"),
+                    fields.get("rx_snr"),
+                    fields.get("rx_rssi"),
+                    fields.get("hops"),
                 ),
             )
             self._commit()
             return True
 
-    def track(self, node_num: int, since: int) -> list[sqlite3.Row]:
+    def track(self, node_num: int, since: int, until: int | None = None) -> list[sqlite3.Row]:
+        """The points of a track with since <= time < until."""
         return self._query(
-            "SELECT time, latitude, longitude, altitude, precision_bits FROM positions "
-            "WHERE node_num = ? AND time >= ? ORDER BY time",
-            (node_num, since),
+            "SELECT time, latitude, longitude, altitude, precision_bits, rx_snr, rx_rssi, hops "
+            "FROM positions WHERE node_num = ? AND time >= ? AND time < ? ORDER BY time",
+            (node_num, since, _now() + 86400 if until is None else until),
+        )
+
+    def track_index(self) -> list[sqlite3.Row]:
+        """Which nodes have a track, and in which quarter hours: enough to
+        list days in any time zone without sending the points."""
+        return self._query(
+            "SELECT DISTINCT node_num, time / 900 * 900 AS time FROM positions ORDER BY time"
         )
 
     def public_key(self, node_num: int) -> bytes | None:

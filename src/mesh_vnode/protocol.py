@@ -372,6 +372,17 @@ def heard_fields(packet: mesh_pb2.MeshPacket) -> dict[str, Any]:
     return fields
 
 
+def signal_fields(packet: mesh_pb2.MeshPacket) -> dict[str, Any]:
+    """How well a packet was heard here. Unknown for one that came over MQTT."""
+    if packet.via_mqtt:
+        return {}
+    return {
+        "rx_snr": packet.rx_snr or None,
+        "rx_rssi": packet.rx_rssi or None,
+        "hops": heard_fields(packet).get("hops_away"),
+    }
+
+
 def ack_details(packet: mesh_pb2.MeshPacket) -> dict[str, Any]:
     """What an ack packet tells about how it got here, for the delivery log.
 
