@@ -27,6 +27,19 @@ const PATHS = {
     </>
   ),
   hash: <path d="M9 4 7 20M17 4l-2 16M4 9h16M4 15h16" />,
+  info: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 11v5M12 8v.1" />
+    </>
+  ),
+  route: (
+    <>
+      <circle cx="6" cy="18" r="2.5" />
+      <circle cx="18" cy="6" r="2.5" />
+      <path d="M8.5 18H15a3.5 3.5 0 0 0 0-7H9a3.5 3.5 0 0 1 0-5h6.5" />
+    </>
+  ),
   back: <path d="m15 5-7 7 7 7" />,
   forward: <path d="m9 5 7 7-7 7" />,
   down: <path d="M12 5v14M6 13l6 6 6-6" />,

@@ -43,6 +43,26 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
 
 export const usePrefs = () => useContext(Ctx);
 
+/** Track colours, distinct from each other and from the basemaps. */
+const DEVICE_COLORS = ["#f97316", "#22d3ee", "#a3e635", "#e879f9", "#facc15", "#f87171"];
+
+/** The nodes followed on the map. */
+export function useDevices() {
+  const { prefs, save } = usePrefs();
+  const devices = prefs?.devices ?? {};
+  return {
+    devices,
+    follow: (num: number) => {
+      const used = Object.values(devices);
+      const color = DEVICE_COLORS.find((c) => !used.includes(c)) ?? DEVICE_COLORS[used.length % DEVICE_COLORS.length];
+      return save({ devices: { ...devices, [num]: color } });
+    },
+    unfollow: (num: number) =>
+      save({ devices: Object.fromEntries(Object.entries(devices).filter(([key]) => key !== String(num))) }),
+    recolor: (num: number, color: string) => save({ devices: { ...devices, [num]: color } }),
+  };
+}
+
 /** A conversation: a channel or a direct message. The name is filled in
  *  once known; a target from a link or a notification arrives without it. */
 export type Target = { kind: "channel"; index: number; name: string } | { kind: "dm"; node: number; name: string };

@@ -20,7 +20,8 @@ and then the messages it missed.
   one link.
 - **A traffic filter.** Position, telemetry and node info sent to apps can be limited to
   favourites or switched off, so a phone does not wake for every packet.
-- **A web UI.** Messages, node list, map with tracks, telemetry graphs, traceroutes. Behind
+- **A web UI.** Chats, node list, telemetry graphs, traceroutes, and a map that follows
+  your own devices, with playback, signal coverage and GPX export. Behind
   Home Assistant it is reachable wherever HA is, with HA's login.
 - **Nothing to operate.** One process, one SQLite file.
 

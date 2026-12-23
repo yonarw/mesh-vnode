@@ -4,7 +4,8 @@ import { Icon, type IconName } from "./icons";
 import { TicksContext, useTicks } from "./live";
 import { maybeNotify, onNotificationOpen } from "./notify";
 import { PrefsProvider, convKey, parseConvKey, usePrefs, type Target } from "./prefs";
-import { Empty, Segmented, useMediaQuery } from "./ui";
+import { Empty, Segmented, oneOf, useMediaQuery, useStoredState } from "./ui";
+import type { MapMode } from "./views/Map";
 import Messages, { UnreadBadge } from "./views/Messages";
 import Nodes from "./views/Nodes";
 import Settings from "./views/Settings";
@@ -35,18 +36,20 @@ const TABS: { page: Page; label: string; icon: IconName }[] = [
 interface Route {
   page: Page;
   conv: Target | null;
+  mapMode: MapMode;
   mapNode: number | null;
 }
 
 /** Where we are lives in the hash, so the phone's back button works and a
  *  reload lands where you were: `#<page>`, `#messages/<conversation>` (ch:1,
- *  dm:123456) or `#map/<node number>`. */
+ *  dm:123456), `#map/<node number>` or `#tracks/<node number>`. */
 function parseHash(): Route {
   const [id, rest = ""] = location.hash.replace("#", "").split("/");
-  const page: Page = id === "map" || id === "nodes" || isMore(id) ? id : "messages";
+  const page: Page = id === "tracks" ? "map" : id === "map" || id === "nodes" || isMore(id) ? id : "messages";
   return {
     page,
     conv: page === "messages" ? parseConvKey(rest) : null,
+    mapMode: id === "tracks" ? "tracks" : "map",
     mapNode: page === "map" && /^\d+$/.test(rest) ? Number(rest) : null,
   };
 }
@@ -70,7 +73,11 @@ export default function App() {
 }
 
 function Shell() {
-  const { page, conv, mapNode } = useRoute();
+  const { page, conv, mapMode, mapNode } = useRoute();
+  const [lastMapMode, setLastMapMode] = useStoredState<MapMode>("vnode.mapMode", "map", oneOf(["map", "tracks"]));
+  useEffect(() => {
+    if (page === "map") setLastMapMode(mapMode);
+  }, [page, mapMode, setLastMapMode]);
   const wide = useMediaQuery("(min-width: 768px)");
   useEffect(
     () =>
@@ -141,6 +148,7 @@ function Shell() {
     <Tab
       key={t.page}
       {...t}
+      href={`#${t.page === "map" ? lastMapMode : t.page}`}
       active={t.page === page || (t.label === "More" && isMore(page))}
       badge={t.page === "messages" ? unread : 0}
     />
@@ -169,7 +177,7 @@ function Shell() {
           )}
           {page === "map" && (
             <Suspense fallback={<Empty>Loading map…</Empty>}>
-              <MapView focus={mapNode} />
+              <MapView mode={mapMode} focus={mapNode} />
             </Suspense>
           )}
           {page === "nodes" && <Nodes />}
@@ -200,13 +208,13 @@ function Shell() {
 }
 
 function Tab({
-  page,
+  href,
   label,
   icon,
   active,
   badge,
 }: {
-  page: Page;
+  href: string;
   label: string;
   icon: IconName;
   active: boolean;
@@ -214,7 +222,7 @@ function Tab({
 }) {
   return (
     <a
-      href={`#${page}`}
+      href={href}
       aria-current={active ? "page" : undefined}
       className={`relative flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] font-medium md:flex-row md:gap-2 md:rounded-lg md:px-3 md:text-sm ${
         active ? "text-accent-400 md:bg-ink-800" : "text-mist-400 hover:text-mist-100"

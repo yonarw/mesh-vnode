@@ -51,6 +51,6 @@ The store goes to `./data`. The published ports come from `VNODE_LISTEN_PORT` an
 
 ## After starting
 
-1. Open the web UI (<http://localhost:8080>, or the sidebar in Home Assistant). The Status
-   page should show the node connected.
+1. Open the web UI (<http://localhost:8080>, or the sidebar in Home Assistant). The
+   dot beside the node's name is green once the node is connected.
 2. In the Meshtastic app, add a node over **Network**: this machine, port **4404**.

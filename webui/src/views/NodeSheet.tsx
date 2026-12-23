@@ -7,6 +7,7 @@ import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { api, useResource, type Channel, type Exchange, type Node, type NodeName } from "../api";
 import { Icon } from "../icons";
 import { useTick } from "../live";
+import { useDevices } from "../prefs";
 import {
   Battery,
   Button,
@@ -16,6 +17,7 @@ import {
   IconButton,
   NodeAvatar,
   Sheet,
+  Toggle,
   batteryLabel,
   clockTime,
   displayName,
@@ -64,6 +66,7 @@ export default function NodeSheet({
     return () => window.clearInterval(id);
   }, [asked]);
 
+  const { devices, follow, unfollow } = useDevices();
   const n = nodes.data?.find((x) => x.node_num === nodeNum) ?? null;
   const mine = n?.is_local ?? false;
   const hasPosition = n !== null && n.latitude !== null && n.longitude !== null;
@@ -137,11 +140,26 @@ export default function NodeSheet({
         )}
         {hasPosition && (
           <Button className="flex-1" onClick={() => leaveTo(`map/${nodeNum}`)}>
-            <Icon name="map" className="h-4 w-4" /> Show on map
+            <Icon name="map" className="h-4 w-4" /> On map
+          </Button>
+        )}
+        {n?.tracked && (
+          <Button className="flex-1" onClick={() => leaveTo(`tracks/${nodeNum}`)}>
+            <Icon name="route" className="h-4 w-4" /> Track
           </Button>
         )}
       </div>
 
+      {n && (
+        <div className="mb-3 border-b border-ink-700 pb-2">
+          <Toggle
+            label="Follow on the map"
+            hint="Keeps its track and telemetry"
+            on={String(nodeNum) in devices}
+            onChange={(on) => void (on ? follow(nodeNum) : unfollow(nodeNum)).catch((e) => setError(errorMessage(e)))}
+          />
+        </div>
+      )}
       {n ? <NodeFactsTable node={n} /> : <Empty>{nodes.loading ? "Loading…" : "Not in the node list yet."}</Empty>}
 
       {!mine && (

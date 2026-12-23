@@ -114,7 +114,7 @@ export interface Node {
   is_ignored: number;
   via_mqtt: number;
   has_public_key: boolean;
-  /** Keeps a position history: this node and favourites. */
+  /** Keeps a position history: this node, favourites and followed devices. */
   tracked: boolean;
 }
 
@@ -171,6 +171,18 @@ export interface TrackPoint {
   longitude: number;
   altitude: number | null;
   precision_bits: number | null;
+  /** How well this report was heard. With `hops` 0 that is the node's own
+   *  signal, otherwise the last relay's. Null if unknown, as over MQTT. */
+  rx_snr: number | null;
+  rx_rssi: number | null;
+  hops: number | null;
+}
+
+/** A node with stored positions, and the quarter hours it has them in. */
+export interface TrackIndex {
+  node_num: number;
+  node: NodeName;
+  times: number[];
 }
 
 export interface NodeName {
@@ -258,6 +270,8 @@ export interface Prefs {
   muted: string[];
   pinned: string[];
   hidden: string[];
+  /** Followed on the map: node number -> the colour of its track. */
+  devices: Record<string, string>;
   telemetry_display: Record<string, DisplayMode>;
   /** Apps connected to the virtual node may change the node's settings. */
   allow_admin: boolean;
@@ -416,7 +430,9 @@ export const api = {
   exchange: (body: { kind: Exchange["kind"]; node: number; channel: number }) =>
     request<Exchange & { cooldown_s: number }>("/exchange", "POST", body),
   prefs: () => get<Prefs>("/prefs"),
-  track: (nodeNum: number, hours = 24 * 7) => get<TrackPoint[]>(`/nodes/${nodeNum}/track?hours=${hours}`),
+  tracks: () => get<TrackIndex[]>("/tracks"),
+  track: (nodeNum: number, since: number, until: number) =>
+    get<TrackPoint[]>(`/nodes/${nodeNum}/track?since=${since}&until=${until}`),
   savePrefs: (patch: PrefsPatch) => request<Prefs>("/prefs", "PUT", patch),
   setFavorite: (nodeNum: number, favorite: boolean) =>
     request<unknown>(`/nodes/${nodeNum}/favorite`, "POST", { favorite }),

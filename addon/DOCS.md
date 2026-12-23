@@ -17,7 +17,7 @@ app on port 4404 - including the ones the app missed while it was away.
 
 | Option | What it does |
 | --- | --- |
-| `upstream_host`, `upstream_port` | The node. The web UI (⚙) can override the address. |
+| `upstream_host`, `upstream_port` | The node. The web UI (More → Settings) can override the address. |
 | `allow_admin` | Let apps change the node's settings. Also a switch in the web UI. |
 | `retention_days` | How long stored messages are kept. |
 | `log_level` | `DEBUG` is very loud. |

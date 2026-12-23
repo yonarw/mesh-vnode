@@ -1,7 +1,7 @@
 # Configuration
 
-Most installs set only the node's address. The web UI (⚙) covers the rest of what an
-ordinary install changes.
+Most installs set only the node's address. The web UI (More → Settings) covers the
+rest of what an ordinary install changes.
 
 ## Where settings come from
 
@@ -20,8 +20,8 @@ retention_days: 30
 ```
 
 The **web UI** stores its own settings in the database: the node's address, whether apps
-may change the node's settings, what is forwarded to apps, the map, muted conversations
-and the telemetry layout. For the node's address, `--node` wins over the web UI, which
+may change the node's settings, what is forwarded to apps, the map, pinned, muted and
+hidden chats, followed devices and the telemetry layout. For the node's address, `--node` wins over the web UI, which
 wins over `VNODE_UPSTREAM_HOST`.
 
 ## Settings
@@ -57,12 +57,22 @@ ports. In Home Assistant the host port for 4404 is set in the add-on's *Network*
 
 ## The map
 
-Settings → Map picks the tile provider:
+More → Settings → Map picks the tile provider:
 
 - **OpenFreeMap** (default): OpenStreetMap data, no key, can be
   [self-hosted](https://openfreemap.org/).
 - **CARTO**: works without a key but may be throttled; a free key from
   [carto.com/basemaps/apikey](https://carto.com/basemaps/apikey) avoids that.
+
+### Tracks
+
+Map → Tracks shows where nodes have been, and exports it as GPX. Positions are kept for
+your own node, its favourites and the devices you follow there, from the moment you follow
+them and for `VNODE_RETENTION_DAYS`. A track is only as exact as what the device shares: a
+channel's position precision applies, and public channels are always blurred.
+
+Coloured by signal, a track is a coverage map: each point shows how well your node heard
+that report, or that it only arrived over a relay.
 
 ## Notifications
 

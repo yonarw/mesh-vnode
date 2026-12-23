@@ -106,7 +106,8 @@ export default function Telemetry() {
 
       {nodes.data?.length === 0 && (
         <Empty>
-          No telemetry yet. It is kept for the connected node and your favourites only, and arrives every few minutes.
+          No telemetry yet. It is kept for the connected node, favourites and followed devices, and arrives every few
+          minutes.
         </Empty>
       )}
 

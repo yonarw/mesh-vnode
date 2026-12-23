@@ -14,6 +14,7 @@ const BY_EVENT: Record<string, Topic[]> = {
   exchange: ["exchanges"],
   client: ["status"],
   nodes: ["nodes"],
+  position: ["nodes"],
 };
 
 type Ticks = Record<Topic, number>;
