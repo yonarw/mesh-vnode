@@ -1,7 +1,20 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, useResource, type Node } from "../api";
 import { useTick } from "../live";
-import { Chip, Empty, NodePills, nodeLabel, oneOf, relTime, useStoredState } from "../ui";
+import { Icon } from "../icons";
+import {
+  Battery,
+  Button,
+  Chip,
+  Empty,
+  NodeAvatar,
+  Select,
+  hopsLabel,
+  nodeLabel,
+  oneOf,
+  relTime,
+  useStoredState,
+} from "../ui";
 import NodeSheet from "./NodeSheet";
 
 const HEARD = ["1h", "24h", "7d", "any"] as const;
@@ -25,114 +38,92 @@ const isFilters = (v: unknown): v is Filters =>
 const HEARD_SECONDS: Record<Heard, number | null> = { "1h": 3600, "24h": 86400, "7d": 604800, any: null };
 const PAGE = 60;
 
-export default function Nodes({
-  onMessage,
-  onShowOnMap,
-}: {
-  onMessage: (n: Node) => void;
-  onShowOnMap: (n: Node) => void;
-}) {
+const HEARD_OPTIONS = [
+  { value: "1h", label: "Last hour" },
+  { value: "24h", label: "Last 24 hours" },
+  { value: "7d", label: "Last 7 days" },
+  { value: "any", label: "Any time" },
+] as const;
+
+const SORT_OPTIONS = [
+  { value: "heard", label: "Last heard first" },
+  { value: "name", label: "By name" },
+  { value: "snr", label: "Best signal first" },
+  { value: "hops", label: "Nearest first" },
+] as const;
+
+export default function Nodes() {
   const tick = useTick("nodes");
-  const { data, loading, refresh } = useResource<Node[]>(() => api.nodes(), [tick]);
-  // The node opened as a card: everything about one node, and where it is
-  // asked for a traceroute or its position.
+  const { data, loading } = useResource<Node[]>(() => api.nodes(), [tick]);
   const [opened, setOpened] = useState<Node | null>(null);
   const [filters, setFilters] = useStoredState<Filters>("vnode.nodeFilters", DEFAULTS, isFilters);
   const [q, setQ] = useState("");
   const [shown, setShown] = useState(PAGE);
-  // Stars flipped here before the node confirms, keyed by node number.
-  const [pending, setPending] = useState<Record<number, boolean>>({});
-  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => setShown(PAGE), [filters, q]);
 
   const update = (patch: Partial<Filters>) => setFilters((f) => ({ ...f, ...patch }));
-
-  const nodes = useMemo(
-    () => (data ?? []).map((n) => (n.node_num in pending ? { ...n, is_favorite: pending[n.node_num] ? 1 : 0 } : n)),
-    [data, pending],
-  );
-
-  const { pinned, rest, total } = useMemo(() => applyFilters(nodes, filters, q), [nodes, filters, q]);
-
-  const toggleFavorite = async (n: Node) => {
-    const next = !n.is_favorite;
-    setPending((p) => ({ ...p, [n.node_num]: next }));
-    setError(null);
-    try {
-      await api.setFavorite(n.node_num, next);
-      await refresh();
-    } catch (e) {
-      setError(`Could not ${next ? "star" : "unstar"} ${nodeLabel(n)}: ${e instanceof Error ? e.message : e}`);
-    } finally {
-      setPending((p) => {
-        const others = { ...p };
-        delete others[n.node_num];
-        return others;
-      });
-    }
-  };
+  const { pinned, rest } = useMemo(() => applyFilters(data ?? [], filters, q), [data, filters, q]);
 
   if (loading && !data) return <Empty>Loading…</Empty>;
   if (!data?.length) return <Empty>No nodes yet. They arrive when the node sends its database.</Empty>;
 
-  const visibleRest = rest.slice(0, Math.max(0, shown - pinned.length));
-  const matched = pinned.length + rest.length;
+  const row = (n: Node) => <NodeRow key={n.node_num} node={n} onOpen={() => setOpened(n)} />;
 
   return (
-    <div className="space-y-3">
-      <Toolbar filters={filters} update={update} q={q} setQ={setQ} matched={matched} total={total} />
-
-      {error && (
-        <div className="rounded-lg border border-alert-400/40 bg-alert-400/10 px-3 py-2 text-xs text-alert-400">
-          {error}
+    <div className="mx-auto flex h-full max-w-3xl flex-col gap-3">
+      <div className="space-y-2">
+        <div className="flex gap-2">
+          <label className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-lg bg-ink-800 px-3 text-mist-400 focus-within:ring-1 focus-within:ring-accent-400/60">
+            <Icon name="search" className="h-4 w-4" />
+            <input
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Name or ID"
+              aria-label="Search nodes"
+              className="min-w-0 flex-1 bg-transparent text-base text-mist-100 outline-none placeholder:text-mist-400 md:text-sm"
+            />
+          </label>
+          <Select label="Sort" options={SORT_OPTIONS} value={filters.sort} onChange={(sort) => update({ sort })} />
         </div>
-      )}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Chip on={filters.favoritesOnly} onClick={() => update({ favoritesOnly: !filters.favoritesOnly })}>
+            Favourites
+          </Chip>
+          <Chip
+            on={filters.directOnly}
+            onClick={() => update({ directOnly: !filters.directOnly })}
+            title="Heard without a relay in between"
+          >
+            Direct
+          </Chip>
+          <Chip on={filters.hideMqtt} onClick={() => update({ hideMqtt: !filters.hideMqtt })}>
+            No MQTT
+          </Chip>
+          <Select
+            label="Heard"
+            className="ml-auto"
+            options={HEARD_OPTIONS}
+            value={filters.heard}
+            onChange={(heard) => update({ heard })}
+          />
+        </div>
+      </div>
 
-      {matched === 0 ? (
-        <Empty>No node matches these filters.</Empty>
-      ) : (
-        <>
-          {pinned.length > 0 && (
-            <Section title="This node & favourites">
-              {pinned.map((n) => (
-                <NodeRow
-                  key={n.node_num}
-                  node={n}
-                  onStar={toggleFavorite}
-                  onMessage={onMessage}
-                  onShowOnMap={onShowOnMap}
-                  onOpen={setOpened}
-                  busy={n.node_num in pending}
-                />
-              ))}
-            </Section>
-          )}
-          {visibleRest.length > 0 && (
-            <Section title={pinned.length ? "Everyone else" : undefined}>
-              {visibleRest.map((n) => (
-                <NodeRow
-                  key={n.node_num}
-                  node={n}
-                  onStar={toggleFavorite}
-                  onMessage={onMessage}
-                  onShowOnMap={onShowOnMap}
-                  onOpen={setOpened}
-                  busy={n.node_num in pending}
-                />
-              ))}
-            </Section>
-          )}
-          {pinned.length + visibleRest.length < matched && (
-            <button
-              onClick={() => setShown((s) => s + PAGE)}
-              className="w-full rounded-lg border border-ink-700 bg-ink-800/70 py-2.5 text-xs font-medium text-mist-400 hover:text-mist-200"
-            >
-              Show more ({matched - pinned.length - visibleRest.length} left)
-            </button>
-          )}
-        </>
-      )}
+      <div className="min-h-0 flex-1 overflow-y-auto pb-4">
+        {pinned.length + rest.length === 0 && <Empty>No node matches these filters.</Empty>}
+        {pinned.length > 0 && <Section title="This node and favourites">{pinned.map(row)}</Section>}
+        {rest.length > 0 && (
+          <Section title={`${rest.length} ${rest.length === 1 ? "node" : "nodes"}`}>
+            {rest.slice(0, shown).map(row)}
+          </Section>
+        )}
+        {rest.length > shown && (
+          <Button className="mt-2 w-full" onClick={() => setShown((s) => s + PAGE)}>
+            Show more
+          </Button>
+        )}
+      </div>
 
       {opened && (
         <NodeSheet
@@ -179,164 +170,47 @@ function applyFilters(nodes: Node[], f: Filters, search: string) {
     .filter((n) => window === null || (n.last_heard !== null && now - n.last_heard <= window))
     .sort(sorters[f.sort]);
 
-  return { pinned, rest, total: nodes.length };
+  return { pinned, rest };
 }
 
-function Toolbar({
-  filters,
-  update,
-  q,
-  setQ,
-  matched,
-  total,
-}: {
-  filters: Filters;
-  update: (p: Partial<Filters>) => void;
-  q: string;
-  setQ: (q: string) => void;
-  matched: number;
-  total: number;
-}) {
+function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="space-y-2">
-      <div className="flex gap-2">
-        <input
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder="Search name, short name or !id"
-          className="min-w-0 flex-1 rounded-lg border border-ink-700 bg-ink-800 px-3 py-2 text-sm text-mist-200 outline-none placeholder:text-mist-400 focus:border-accent-400/60"
-        />
-        <select
-          value={filters.sort}
-          onChange={(e) => update({ sort: e.target.value as Sort })}
-          aria-label="Sort by"
-          className="rounded-lg border border-ink-700 bg-ink-800 px-2 py-2 text-xs text-mist-200 outline-none"
-        >
-          <option value="heard">Last heard</option>
-          <option value="name">Name</option>
-          <option value="snr">Signal (SNR)</option>
-          <option value="hops">Hops</option>
-        </select>
-      </div>
-
-      <div className="no-scrollbar -mx-1 flex items-center gap-1.5 overflow-x-auto px-1">
-        <Chip on={filters.favoritesOnly} onClick={() => update({ favoritesOnly: !filters.favoritesOnly })}>
-          ★ Favourites
-        </Chip>
-        <Chip on={filters.directOnly} onClick={() => update({ directOnly: !filters.directOnly })}>
-          Direct only
-        </Chip>
-        <Chip on={filters.hideMqtt} onClick={() => update({ hideMqtt: !filters.hideMqtt })}>
-          Hide MQTT
-        </Chip>
-        <span className="mx-1 h-4 w-px shrink-0 bg-ink-700" />
-        {HEARD.map((h) => (
-          <Chip key={h} on={filters.heard === h} onClick={() => update({ heard: h })}>
-            {h === "any" ? "Any time" : `Heard ${h}`}
-          </Chip>
-        ))}
-      </div>
-
-      <p className="text-[11px] text-mist-400">
-        {matched} of {total} nodes kept here · more than the radio itself lists, which holds a fixed maximum and forgets
-        the rest
-        {filters.heard !== "any" && " · favourites are shown whenever they were last heard"}
-      </p>
-    </div>
-  );
-}
-
-function Section({ title, children }: { title?: string; children: React.ReactNode }) {
-  return (
-    <section>
-      {title && (
-        <h2 className="mb-1.5 px-1 text-[11px] font-semibold uppercase tracking-wider text-mist-400">{title}</h2>
-      )}
-      <ul className="divide-y divide-ink-700 overflow-hidden rounded-xl border border-ink-700 bg-ink-900/80">
-        {children}
-      </ul>
+    <section className="mb-4">
+      <h2 className="mb-1 px-3 text-xs text-mist-400">{title}</h2>
+      <ul>{children}</ul>
     </section>
   );
 }
 
-function NodeRow({
-  node: n,
-  onStar,
-  onMessage,
-  onShowOnMap,
-  onOpen,
-  busy,
-}: {
-  node: Node;
-  onStar: (n: Node) => void;
-  onMessage: (n: Node) => void;
-  onShowOnMap: (n: Node) => void;
-  onOpen: (n: Node) => void;
-  busy: boolean;
-}) {
-  const hasPosition = n.latitude !== null && n.longitude !== null;
+function NodeRow({ node: n, onOpen }: { node: Node; onOpen: () => void }) {
+  const facts = [
+    n.is_local ? "This node" : n.via_mqtt ? "via MQTT" : n.hops_away !== null && hopsLabel(n.hops_away),
+    n.battery_level !== null && <Battery level={n.battery_level} />,
+    n.is_ignored ? "ignored" : null,
+  ].filter(Boolean);
   return (
-    <li className={`flex items-start gap-2 px-3 py-2.5 ${n.is_ignored ? "opacity-50" : ""}`}>
-      {n.is_local ? (
-        <span
-          className="mt-0.5 w-8 shrink-0 text-center text-[10px] font-semibold text-accent-400"
-          title="The node this service is connected to"
-        >
-          ME
-        </span>
-      ) : (
-        <button
-          onClick={() => onStar(n)}
-          disabled={busy}
-          aria-label={n.is_favorite ? `Unstar ${nodeLabel(n)}` : `Star ${nodeLabel(n)}`}
-          title={n.is_favorite ? "Favourite on the node - tap to remove" : "Mark as favourite on the node"}
-          className={`-m-1 mt-0 w-8 shrink-0 p-1 text-lg leading-none disabled:opacity-40 ${
-            n.is_favorite ? "text-warn-400" : "text-mist-400/50 hover:text-mist-400"
-          }`}
-        >
-          {n.is_favorite ? "★" : "☆"}
-        </button>
-      )}
-
-      <div className="min-w-0 flex-1">
-        <div className="flex items-baseline justify-between gap-2">
-          <button
-            onClick={() => onOpen(n)}
-            title="Show this node"
-            className="min-w-0 truncate text-left text-sm font-semibold text-mist-200 hover:text-accent-400"
-          >
-            {nodeLabel(n)}
-          </button>
-          <span className="shrink-0 text-[11px] text-mist-400">{relTime(n.last_heard)}</span>
-        </div>
-        <div className="mt-0.5 truncate font-mono text-[11px] text-mist-400">
-          {n.node_id}
-          {n.short_name && ` · ${n.short_name}`}
-          {n.role && ` · ${n.role}`}
-          {n.hw_model && ` · ${n.hw_model}`}
-        </div>
-        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-          <NodePills node={n} />
-          <span className="ml-auto flex gap-1.5">
-            {hasPosition && (
-              <button
-                onClick={() => onShowOnMap(n)}
-                className="rounded-full border border-ink-600 bg-ink-800 px-3 py-1 text-[11px] font-semibold text-mist-200"
-              >
-                Map
-              </button>
-            )}
-            {!n.is_local && (
-              <button
-                onClick={() => onMessage(n)}
-                className="rounded-full border border-accent-400/40 bg-accent-400/10 px-3 py-1 text-[11px] font-semibold text-accent-400"
-              >
-                Message
-              </button>
-            )}
+    <li>
+      <button
+        onClick={onOpen}
+        className={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left hover:bg-ink-900 ${n.is_ignored ? "opacity-50" : ""}`}
+      >
+        <NodeAvatar num={n.node_num} short={n.short_name} />
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-1.5">
+            <span className="truncate text-sm font-semibold text-mist-100">{nodeLabel(n)}</span>
+            {!!n.is_favorite && <Icon name="star" filled className="h-3.5 w-3.5 text-warn-400" />}
           </span>
-        </div>
-      </div>
+          <span className="block truncate text-[13px] text-mist-400">
+            {facts.map((f, i) => (
+              <Fragment key={i}>
+                {i > 0 && " · "}
+                {f}
+              </Fragment>
+            ))}
+          </span>
+        </span>
+        <span className="shrink-0 text-xs text-mist-400">{relTime(n.last_heard)}</span>
+      </button>
     </li>
   );
 }

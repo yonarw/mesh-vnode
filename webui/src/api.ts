@@ -256,6 +256,8 @@ export interface Prefs {
   map_style: MapStyle;
   /** Conversation keys: "ch:<index>" or "dm:<node_num>". */
   muted: string[];
+  pinned: string[];
+  hidden: string[];
   telemetry_display: Record<string, DisplayMode>;
   /** Apps connected to the virtual node may change the node's settings. */
   allow_admin: boolean;
@@ -277,17 +279,27 @@ export type PrefsPatch = Partial<
   upstream_port?: number | null;
 };
 
+/** What the chat list shows about a conversation. The latest message and its
+ *  sender are null while there is none. */
+export interface ConversationSummary {
+  count: number;
+  unread: number;
+  last_time: number | null;
+  last_text: string | null;
+  last_from: number | null;
+  last_sender: NodeName | null;
+}
+
+export interface DirectChat extends ConversationSummary {
+  node_num: number;
+  node_id: string;
+  long_name: string | null;
+  short_name: string | null;
+}
+
 export interface Conversations {
-  channels: Channel[];
-  direct: {
-    node_num: number;
-    node_id: string;
-    long_name: string | null;
-    short_name: string | null;
-    count: number;
-    last_time: number;
-    last_text: string | null;
-  }[];
+  channels: (Channel & ConversationSummary)[];
+  direct: DirectChat[];
 }
 
 /** One telemetry sample. Which fields are present depends on `kind`:
@@ -396,6 +408,7 @@ export const api = {
   },
   send: (body: { text: string; channel?: number; to?: number; reply_id?: number; emoji?: boolean }) =>
     request<{ packet_id: number; seq: number | null }>("/send", "POST", body),
+  markRead: (key: string, seq: number) => request<unknown>("/conversations/read", "POST", { key, seq }),
   messageDetails: (seq: number) => get<MessageDetails>(`/messages/${seq}`),
   exchanges: (node?: number, limit = 50) =>
     get<Exchange[]>(`/exchanges?limit=${limit}${node === undefined ? "" : `&node=${node}`}`),

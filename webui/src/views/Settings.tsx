@@ -1,18 +1,14 @@
 import { useEffect, useState } from "react";
-import { api, useResource, type AppForward, type Channel, type Conversations, type Status } from "../api";
+import { api, useResource, type AppForward, type Status } from "../api";
 import { MAP_PROVIDERS, mapProvider } from "../maps";
 import { notifyState, setNotify, type NotifyState } from "../notify";
 import { usePrefs } from "../prefs";
-import { Card, Chip, Empty, Pill, Segmented, Sheet, nodeIdHex } from "../ui";
+import { Button, Card, Chip, Empty, Pill, Segmented, Sheet } from "../ui";
 
 const input =
-  "w-full min-w-0 rounded-lg border border-ink-700 bg-ink-800 px-3 py-2 text-sm text-mist-200 outline-none placeholder:text-mist-400 focus:border-accent-400/60 disabled:opacity-50";
-const button =
-  "shrink-0 rounded-full border border-accent-400/40 bg-accent-400/10 px-4 py-1.5 text-xs font-semibold text-accent-400 disabled:opacity-40";
-const quiet =
-  "shrink-0 rounded-full border border-ink-700 bg-ink-800/70 px-3 py-1.5 text-xs text-mist-400 hover:text-mist-200 disabled:opacity-40";
+  "w-full min-w-0 rounded-lg border border-transparent bg-ink-800 px-3 py-2 text-sm text-mist-200 outline-none placeholder:text-mist-400 focus:border-accent-400/60 disabled:opacity-50";
 
-export default function Settings({ status, channels }: { status: Status | null; channels: Channel[] }) {
+export default function Settings({ status }: { status: Status | null }) {
   const { prefs, error } = usePrefs();
   if (!prefs) return <Empty>{error ?? "Loading…"}</Empty>;
   return (
@@ -22,9 +18,8 @@ export default function Settings({ status, channels }: { status: Status | null; 
       <AppForwardCard />
       <MapCard />
       <NotificationsCard />
-      <MutedCard channels={channels} />
       <p className="px-1 text-[11px] text-mist-400">
-        How each telemetry value is shown (graph, number or hidden) is set on the Telemetry tab under “Customise”.
+        How each telemetry value is shown (graph, number or hidden) is set on the Telemetry page under “Customise”.
         Settings here are stored by the service, so every browser sees the same ones.
       </p>
       <DangerZone />
@@ -110,9 +105,14 @@ function NodeCard({ status }: { status: Status | null }) {
             inputMode="numeric"
             disabled={locked}
           />
-          <button className={`${button} ml-auto`} disabled={locked || !valid || !changed || saver.busy}>
+          <Button
+            type="submit"
+            tone="primary"
+            className="ml-auto"
+            disabled={locked || !valid || !changed || saver.busy}
+          >
             Save
-          </button>
+          </Button>
         </div>
       </form>
       <p className="mt-2 text-[11px] text-mist-400">
@@ -135,15 +135,14 @@ function NodeCard({ status }: { status: Status | null }) {
           button would move to, so it cannot quietly break the connection. */}
       {prefs!.upstream_source === "web ui" && (
         <div className="mt-2">
-          <button
-            className={quiet}
+          <Button
             disabled={saver.busy}
             onClick={() =>
               void saver.run({ upstream_host: null, upstream_port: null }, `Back to ${prefs!.upstream_fallback}`)
             }
           >
             Use {prefs!.upstream_fallback} instead
-          </button>
+          </Button>
           <p className="mt-1 text-[11px] text-mist-400">
             {prefs!.upstream_fallback_set
               ? "From VNODE_UPSTREAM_HOST."
@@ -170,13 +169,14 @@ function AppAccessCard() {
           ? "Apps connected to this service can change the node's settings (radio, channels, owner, modules) as if connected directly."
           : "Apps connected to this service can read the node's settings and star or ignore nodes, but changes are refused - the app shows an error."}
       </p>
-      <button
-        className={`${button} mt-3`}
+      <Button
+        tone="primary"
+        className="mt-3"
         disabled={saver.busy}
         onClick={() => void saver.run({ allow_admin: !on }, on ? "Blocked" : "Allowed")}
       >
         {on ? "Block changes" : "Allow changes"}
-      </button>
+      </Button>
       <p className="mt-2 text-[11px] text-mist-400">
         Anyone who can reach the virtual node's port on your network gets this access. After a change the service
         re-reads the node's settings a few seconds later, so other apps see the new ones.
@@ -296,12 +296,10 @@ function MapCard() {
               autoComplete="off"
               spellCheck={false}
             />
-            <button type="button" className={quiet} onClick={() => setShow((s) => !s)}>
-              {show ? "Hide" : "Show"}
-            </button>
-            <button className={button} disabled={saver.busy || key.trim() === prefs!.carto_api_key}>
+            <Button onClick={() => setShow((s) => !s)}>{show ? "Hide" : "Show"}</Button>
+            <Button type="submit" tone="primary" disabled={saver.busy || key.trim() === prefs!.carto_api_key}>
               Save
-            </button>
+            </Button>
           </form>
           <p className="mt-2 text-[11px] text-mist-400">
             Get one at{" "}
@@ -353,9 +351,9 @@ function NotificationsCard() {
     >
       <p className="text-xs text-mist-400">{text[state]}</p>
       {(state === "on" || state === "off") && (
-        <button className={`${button} mt-3`} onClick={toggle} disabled={busy}>
+        <Button tone="primary" className="mt-3" onClick={toggle} disabled={busy}>
           {state === "on" ? "Turn off" : "Turn on"}
-        </button>
+        </Button>
       )}
       <p className="mt-2 text-[11px] text-mist-400">
         Notifications come from this page, so they only arrive while it is open in a tab. On a phone the browser may
@@ -370,20 +368,21 @@ function DangerZone() {
   const [result, setResult] = useState<string | null>(null);
 
   return (
-    <section className="rounded-xl border-2 border-alert-400/60 bg-alert-400/5 p-4">
+    <section className="rounded-2xl border border-alert-400/40 p-4">
       <h2 className="text-sm font-semibold text-alert-400">⚠ Danger zone</h2>
       <p className="mt-2 text-xs text-mist-200">
         Wipe everything the vnode has stored and start over. Settings are kept. This cannot be undone.
       </p>
-      <button
+      <Button
+        tone="danger"
+        className="mt-3"
         onClick={() => {
           setResult(null);
           setOpen(true);
         }}
-        className="mt-3 rounded-full border border-alert-400 bg-alert-400/15 px-4 py-1.5 text-xs font-semibold text-alert-400"
       >
         Clear all data from the vnode…
-      </button>
+      </Button>
       {result && <Feedback msg={result} ok />}
       {open && (
         <ClearDialog
@@ -490,56 +489,14 @@ function ClearDialog({ onClose, onDone }: { onClose: () => void; onDone: (msg: s
         />
         {error && <p className="text-xs text-alert-400">{error}</p>}
         <div className="flex gap-2">
-          <button
-            type="submit"
-            disabled={typed !== "CLEAR" || busy}
-            className="rounded-full bg-alert-400 px-4 py-1.5 text-xs font-bold text-ink-950 disabled:opacity-30"
-          >
+          <Button type="submit" tone="danger" disabled={typed !== "CLEAR" || busy}>
             {busy ? "Clearing…" : "Delete everything"}
-          </button>
-          <button type="button" className={quiet} onClick={onClose} disabled={busy}>
+          </Button>
+          <Button onClick={onClose} disabled={busy}>
             Cancel
-          </button>
+          </Button>
         </div>
       </form>
     </Sheet>
-  );
-}
-
-function MutedCard({ channels }: { channels: Channel[] }) {
-  const { prefs } = usePrefs();
-  const convos = useResource<Conversations>(() => api.conversations(), []);
-  const saver = useSaver();
-  const muted = prefs!.muted;
-
-  const name = (key: string) => {
-    const [kind, id] = key.split(":");
-    if (kind === "ch") return `#${channels.find((c) => c.index === Number(id))?.name ?? `channel ${id}`}`;
-    const d = convos.data?.direct.find((c) => c.node_num === Number(id));
-    return `@${d ? d.short_name || d.long_name || d.node_id : nodeIdHex(Number(id))}`;
-  };
-
-  return (
-    <Card title="Muted conversations">
-      {muted.length === 0 ? (
-        <p className="text-xs text-mist-400">None. Mute a conversation from its header on the Messages tab.</p>
-      ) : (
-        <ul className="flex flex-wrap gap-1.5">
-          {muted.map((key) => (
-            <li key={key}>
-              <button
-                className="rounded-full border border-warn-400/40 bg-warn-400/10 px-3 py-1.5 text-xs text-warn-400"
-                onClick={() => void saver.run({ muted: muted.filter((k) => k !== key) }, "Unmuted")}
-                disabled={saver.busy}
-                title="Unmute"
-              >
-                🔕 {name(key)} ✕
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      <Feedback msg={saver.msg} ok={saver.ok} />
-    </Card>
   );
 }

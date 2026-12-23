@@ -10,11 +10,12 @@ import {
 import { useTick } from "../live";
 import { usePrefs } from "../prefs";
 import {
+  Button,
   Card,
-  Chip,
   Empty,
   Pill,
   Segmented,
+  Select,
   Stat,
   batteryLabel,
   distanceLabel,
@@ -25,11 +26,11 @@ import {
 import { ChartNote, SERIES, StackedHours, TimeSeries } from "../viz";
 
 const RANGES = [
-  { label: "6h", hours: 6 },
-  { label: "24h", hours: 24 },
-  { label: "7d", hours: 24 * 7 },
-  { label: "30d", hours: 24 * 30 },
-];
+  { label: "6 h", value: "6" },
+  { label: "24 h", value: "24" },
+  { label: "7 d", value: "168" },
+  { label: "30 d", value: "720" },
+] as const;
 
 type Row = Record<string, number | null>;
 
@@ -82,31 +83,31 @@ export default function Telemetry() {
 
   return (
     <div className="space-y-3">
-      {/* One filter row above the charts: range, then which node. */}
-      <div className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1">
-        {RANGES.map((r) => (
-          <Chip key={r.hours} on={hours === r.hours} onClick={() => setHours(r.hours)}>
-            {r.label}
-          </Chip>
-        ))}
-        <span className="ml-auto" />
-        <Chip on={customising} onClick={() => setCustomising((c) => !c)}>
+      <div className="flex flex-wrap items-center gap-2">
+        {!!nodes.data?.length && (
+          <Select
+            label="Node"
+            options={nodes.data.map((n) => ({ value: n.node_num, label: nodeLabel(n) }))}
+            value={active!.node_num}
+            onChange={setSelected}
+          />
+        )}
+        <Button className="ml-auto" onClick={() => setCustomising((c) => !c)}>
           {customising ? "Done" : "Customise"}
-        </Chip>
+        </Button>
+        <div className="w-full sm:order-first sm:w-auto">
+          <Segmented
+            options={RANGES}
+            value={String(hours) as (typeof RANGES)[number]["value"]}
+            onChange={(h) => setHours(Number(h))}
+          />
+        </div>
       </div>
 
-      {!nodes.data?.length ? (
+      {nodes.data?.length === 0 && (
         <Empty>
           No telemetry yet. It is kept for the connected node and your favourites only, and arrives every few minutes.
         </Empty>
-      ) : (
-        <div className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1">
-          {nodes.data.map((n) => (
-            <Chip key={n.node_num} on={active?.node_num === n.node_num} onClick={() => setSelected(n.node_num)}>
-              {n.is_local ? "This node" : `★ ${nodeLabel(n)}`}
-            </Chip>
-          ))}
-        </div>
       )}
 
       {active && (

@@ -337,10 +337,8 @@ const LEGEND: [string, string][] = [
 ];
 
 export default function MapView({
-  onMessage,
   focus,
 }: {
-  onMessage: (n: Node) => void;
   /** A node to centre on, e.g. from "Map" in the node list. */
   focus: number | null;
 }) {
@@ -609,7 +607,7 @@ export default function MapView({
 
   return (
     <div className="flex h-full flex-col gap-2">
-      <div className="no-scrollbar -mx-1 flex items-center gap-1.5 overflow-x-auto px-1">
+      <div className="flex items-center gap-1.5 overflow-x-auto px-1">
         {HEARD.map((h) => (
           <Chip key={h} on={heard === h} onClick={() => setHeard(h)}>
             {h === "any" ? "Any time" : `Heard ${h}`}
@@ -638,7 +636,6 @@ export default function MapView({
               {SPANS.map((sp) => (
                 <Chip
                   key={sp}
-                  small
                   on={span === sp}
                   onClick={() => setSpan(sp)}
                   title={sp === "all" ? "All stored positions (up to 7 days)" : `Positions from the past ${sp}`}
@@ -666,7 +663,7 @@ export default function MapView({
             track={shownTrack}
             span={span}
             onClose={() => setSelected(null)}
-            onMessage={onMessage}
+            onMessage={(n) => (location.hash = `messages/dm:${n.node_num}`)}
             onDetails={setDetails}
           />
         )}

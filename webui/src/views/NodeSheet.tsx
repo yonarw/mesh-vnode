@@ -3,20 +3,28 @@
  *  traceroute, its position, its telemetry or its node info - because those
  *  belong to the node rather than to any one view. */
 
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { api, useResource, type Channel, type Exchange, type Node, type NodeName } from "../api";
+import { Icon } from "../icons";
 import { useTick } from "../live";
 import {
+  Battery,
+  Button,
   CloseButton,
   Empty,
-  NodePills,
-  Pill,
+  ErrorNote,
+  IconButton,
+  NodeAvatar,
   Sheet,
   batteryLabel,
   clockTime,
   displayName,
+  distanceLabel,
+  errorMessage,
   fullName,
+  hopsLabel,
   nodeLabel,
+  precisionMeters,
   relTime,
 } from "../ui";
 
@@ -44,6 +52,7 @@ export default function NodeSheet({
   const exchanges = useResource<Exchange[]>(() => api.exchanges(nodeNum, 20), [nodeNum, exchangesTick]);
   const [channel, setChannel] = useState(0);
   const [busy, setBusy] = useState<Exchange["kind"] | null>(null);
+  const [starring, setStarring] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [asked, setAsked] = useState<Record<string, number>>({});
   const [now, setNow] = useState(() => Date.now());
@@ -59,6 +68,24 @@ export default function NodeSheet({
   const mine = n?.is_local ?? false;
   const hasPosition = n !== null && n.latitude !== null && n.longitude !== null;
 
+  const leaveTo = (hash: string) => {
+    onClose();
+    location.hash = hash;
+  };
+
+  const star = async () => {
+    setStarring(true);
+    setError(null);
+    try {
+      await api.setFavorite(nodeNum, !n!.is_favorite);
+      await nodes.refresh();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setStarring(false);
+    }
+  };
+
   const ask = async (kind: Exchange["kind"]) => {
     if (busy) return;
     setBusy(kind);
@@ -68,7 +95,7 @@ export default function NodeSheet({
       setAsked((a) => ({ ...a, [kind]: Date.now() + cooldown_s * 1000 }));
       void exchanges.refresh();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorMessage(e));
     } finally {
       setBusy(null);
     }
@@ -81,78 +108,52 @@ export default function NodeSheet({
 
   return (
     <Sheet label="Node" onClose={onClose} className="max-w-md">
-      <div className="mb-3 flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <div className="truncate text-sm font-semibold text-mist-200">{n ? nodeLabel(n) : fullName(fallback)}</div>
-          <div className="truncate font-mono text-[11px] text-mist-400">
-            {n?.node_id ?? fallback.id}
-            {n?.short_name && ` · ${n.short_name}`}
-            {n?.role && ` · ${n.role}`}
-            {n?.hw_model && ` · ${n.hw_model}`}
-          </div>
+      <div className="mb-4 flex items-center gap-3">
+        <NodeAvatar num={nodeNum} short={n?.short_name ?? fallback.short} />
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate text-base font-semibold text-mist-100">{n ? nodeLabel(n) : fullName(fallback)}</h2>
+          <p className="text-xs text-mist-400">{mine ? "This node" : n ? `Heard ${relTime(n.last_heard)}` : ""}</p>
         </div>
+        {n && !mine && (
+          <IconButton
+            icon="star"
+            filled={!!n.is_favorite}
+            label={n.is_favorite ? "Remove from the node's favourites" : "Add to the node's favourites"}
+            disabled={starring}
+            onClick={() => void star()}
+            className={n.is_favorite ? "text-warn-400" : "text-mist-400 hover:text-mist-100"}
+          />
+        )}
         <CloseButton onClick={onClose} />
       </div>
 
-      {!n ? (
-        <Empty>{nodes.loading ? "Loading…" : "Not in the node database yet."}</Empty>
-      ) : (
-        <>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {mine && <Pill tone="accent">this node</Pill>}
-            {n.is_favorite ? <Pill tone="warn">favourite</Pill> : null}
-            <NodePills node={n} />
-          </div>
-          <div className="mt-2 space-y-0.5 text-xs text-mist-400">
-            <div>Heard {relTime(n.last_heard)}</div>
-            {hasPosition && (
-              <div>
-                {n.latitude?.toFixed(5)}, {n.longitude?.toFixed(5)}
-                {n.altitude !== null && ` · ${n.altitude} m`}
-                {n.position_time && ` · from ${relTime(n.position_time)}`}
-              </div>
-            )}
-          </div>
-        </>
-      )}
-
-      {/* Both go through the hash, so this works from every view that shows
-            a node without any of them having to know about the others. */}
-      <div className="mt-3 flex flex-wrap gap-2">
+      {/* These go through the hash, so they work from every view that shows a
+          node without any of them having to know about the others. */}
+      <div className="mb-4 flex gap-2">
         {!mine && (
-          <button
-            onClick={() => {
-              onClose();
-              location.hash = `messages/dm:${nodeNum}`;
-            }}
-            className="rounded-full border border-accent-400/40 bg-accent-400/10 px-3 py-1 text-[11px] font-semibold text-accent-400"
-          >
-            Message
-          </button>
+          <Button tone="primary" className="flex-1" onClick={() => leaveTo(`messages/dm:${nodeNum}`)}>
+            <Icon name="chat" className="h-4 w-4" /> Message
+          </Button>
         )}
         {hasPosition && (
-          <button
-            onClick={() => {
-              onClose();
-              location.hash = `map/${nodeNum}`;
-            }}
-            className="rounded-full border border-ink-600 bg-ink-800 px-3 py-1 text-[11px] font-semibold text-mist-200"
-          >
-            Map
-          </button>
+          <Button className="flex-1" onClick={() => leaveTo(`map/${nodeNum}`)}>
+            <Icon name="map" className="h-4 w-4" /> Show on map
+          </Button>
         )}
       </div>
 
+      {n ? <NodeFactsTable node={n} /> : <Empty>{nodes.loading ? "Loading…" : "Not in the node list yet."}</Empty>}
+
       {!mine && (
-        <section className="mt-4">
+        <section className="mt-4 border-t border-ink-700 pt-4">
           <div className="mb-2 flex items-center justify-between gap-2">
-            <h3 className="text-xs font-semibold text-mist-200">Ask this node</h3>
-            <label className="flex items-center gap-1.5 text-[11px] text-mist-400">
+            <h3 className="text-sm font-semibold text-mist-100">Ask this node</h3>
+            <label className="flex items-center gap-1.5 text-xs text-mist-400">
               on
               <select
                 value={channel}
                 onChange={(e) => setChannel(Number(e.target.value))}
-                className="rounded-lg border border-ink-700 bg-ink-800 px-2 py-1 text-[11px] text-mist-200 outline-none focus:border-accent-400/60"
+                className="rounded-lg bg-ink-800 px-2 py-1 text-xs text-mist-200"
               >
                 {(channels.data ?? [{ index: 0, name: "primary" } as Channel]).map((c) => (
                   <option key={c.index} value={c.index}>
@@ -166,23 +167,13 @@ export default function NodeSheet({
             {KINDS.map(({ kind, label, hint }) => {
               const left = cooling(kind);
               return (
-                <button
-                  key={kind}
-                  onClick={() => void ask(kind)}
-                  disabled={busy !== null || left > 0}
-                  title={hint}
-                  className="rounded-full border border-ink-600 bg-ink-800 px-3 py-1.5 text-[11px] font-semibold text-mist-200 hover:border-accent-400/50 disabled:opacity-40"
-                >
+                <Button key={kind} onClick={() => void ask(kind)} disabled={busy !== null || left > 0} title={hint}>
                   {busy === kind ? "…" : left > 0 ? `${label} (${left}s)` : label}
-                </button>
+                </Button>
               );
             })}
           </div>
-          {error && (
-            <div className="mt-2">
-              <Pill tone="bad">{error}</Pill>
-            </div>
-          )}
+          <ErrorNote>{error}</ErrorNote>
           <p className="mt-2 text-[11px] text-mist-400">
             The answer comes back over the mesh and can take minutes. A node without the channel picked here cannot read
             the question.
@@ -191,8 +182,8 @@ export default function NodeSheet({
       )}
 
       {(exchanges.data?.length ?? 0) > 0 && (
-        <section className="mt-4">
-          <h3 className="mb-2 text-xs font-semibold text-mist-200">Requests</h3>
+        <section className="mt-4 border-t border-ink-700 pt-4">
+          <h3 className="mb-2 text-sm font-semibold text-mist-100">Requests</h3>
           <ul className="space-y-2">
             {exchanges.data?.map((e) => (
               <li key={e.id} className="text-xs">
@@ -208,6 +199,52 @@ export default function NodeSheet({
         </section>
       )}
     </Sheet>
+  );
+}
+
+function NodeFactsTable({ node: n }: { node: Node }) {
+  const blur = precisionMeters(n.precision_bits);
+  const facts: [string, ReactNode][] = [
+    [
+      "Battery",
+      n.battery_level !== null && (
+        <>
+          <Battery level={n.battery_level} />
+          {n.voltage !== null && ` · ${n.voltage.toFixed(2)} V`}
+        </>
+      ),
+    ],
+    ["Distance", n.via_mqtt ? "via MQTT" : n.hops_away !== null && hopsLabel(n.hops_away)],
+    ["Signal", n.snr !== null && `SNR ${n.snr.toFixed(1)} dB`],
+    [
+      "Position",
+      n.latitude !== null && n.longitude !== null && (
+        <>
+          {n.latitude.toFixed(5)}, {n.longitude.toFixed(5)}
+          {n.altitude !== null && ` · ${n.altitude} m`}
+          <span className="block text-mist-400">
+            {[blur > 0 && `within ±${distanceLabel(blur)}`, n.position_time && relTime(n.position_time)]
+              .filter(Boolean)
+              .join(" · ")}
+          </span>
+        </>
+      ),
+    ],
+    ["Hardware", [n.hw_model, n.role].filter(Boolean).join(" · ")],
+    ["ID", <span className="font-mono">{n.node_id}</span>],
+  ];
+  return (
+    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-xs">
+      {facts.map(
+        ([label, value]) =>
+          value && (
+            <Fragment key={label}>
+              <dt className="text-mist-400">{label}</dt>
+              <dd className="min-w-0 text-mist-200">{value}</dd>
+            </Fragment>
+          ),
+      )}
+    </dl>
   );
 }
 

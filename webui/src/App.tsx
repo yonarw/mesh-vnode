@@ -1,10 +1,11 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
-import { api, useLiveEvents, useResource, type Channel, type Node, type Status as StatusT } from "./api";
+import { api, useLiveEvents, useResource, type Channel, type Conversations, type Status as StatusT } from "./api";
+import { Icon, type IconName } from "./icons";
 import { TicksContext, useTicks } from "./live";
 import { maybeNotify, onNotificationOpen } from "./notify";
-import { PrefsProvider, parseConvKey, usePrefs, type Target } from "./prefs";
-import { Empty, Pill } from "./ui";
-import Messages from "./views/Messages";
+import { PrefsProvider, convKey, parseConvKey, usePrefs, type Target } from "./prefs";
+import { Empty, Segmented, useMediaQuery } from "./ui";
+import Messages, { UnreadBadge } from "./views/Messages";
 import Nodes from "./views/Nodes";
 import Settings from "./views/Settings";
 import Status from "./views/Status";
@@ -14,25 +15,50 @@ import Status from "./views/Status";
 const Telemetry = lazy(() => import("./views/Telemetry"));
 const MapView = lazy(() => import("./views/Map"));
 
-const TABS = [
-  { id: "messages", label: "Messages" },
-  { id: "nodes", label: "Nodes" },
-  { id: "map", label: "Map" },
-  { id: "telemetry", label: "Telemetry" },
-  { id: "status", label: "Status" },
+const MORE = [
+  { value: "telemetry", label: "Telemetry" },
+  { value: "status", label: "Status" },
+  { value: "settings", label: "Settings" },
 ] as const;
+type MorePage = (typeof MORE)[number]["value"];
+type Page = "messages" | "map" | "nodes" | MorePage;
 
-type TabId = (typeof TABS)[number]["id"] | "settings";
+const isMore = (p: string): p is MorePage => MORE.some((m) => m.value === p);
 
-const WIDE_TABS = new Set<TabId>(["map", "telemetry"]);
+const TABS: { page: Page; label: string; icon: IconName }[] = [
+  { page: "messages", label: "Chats", icon: "chat" },
+  { page: "map", label: "Map", icon: "map" },
+  { page: "nodes", label: "Nodes", icon: "nodes" },
+  { page: "telemetry", label: "More", icon: "more" },
+];
 
-/** The hash is `#tab`, `#messages/<conversation>` (ch:1, dm:123456) or
- *  `#map/<node number>`. */
-function parseHash(): { tab: TabId; conv: Target | null; mapNode: number | null } {
-  const [id, conv] = location.hash.replace("#", "").split("/");
-  const tab: TabId = id === "settings" || TABS.some((t) => t.id === id) ? (id as TabId) : "messages";
-  const mapNode = tab === "map" && /^\d+$/.test(conv ?? "") ? Number(conv) : null;
-  return { tab, conv: tab === "messages" ? parseConvKey(conv) : null, mapNode };
+interface Route {
+  page: Page;
+  conv: Target | null;
+  mapNode: number | null;
+}
+
+/** Where we are lives in the hash, so the phone's back button works and a
+ *  reload lands where you were: `#<page>`, `#messages/<conversation>` (ch:1,
+ *  dm:123456) or `#map/<node number>`. */
+function parseHash(): Route {
+  const [id, rest = ""] = location.hash.replace("#", "").split("/");
+  const page: Page = id === "map" || id === "nodes" || isMore(id) ? id : "messages";
+  return {
+    page,
+    conv: page === "messages" ? parseConvKey(rest) : null,
+    mapNode: page === "map" && /^\d+$/.test(rest) ? Number(rest) : null,
+  };
+}
+
+function useRoute(): Route {
+  const [route, setRoute] = useState(parseHash);
+  useEffect(() => {
+    const sync = () => setRoute(parseHash());
+    window.addEventListener("hashchange", sync);
+    return () => window.removeEventListener("hashchange", sync);
+  }, []);
+  return route;
 }
 
 export default function App() {
@@ -44,53 +70,31 @@ export default function App() {
 }
 
 function Shell() {
-  // The tab lives in the hash so the phone's back button works and a reload
-  // lands where you were.
-  const [tab, setTab] = useState<TabId>(() => parseHash().tab);
-  const [requestedChat, setRequestedChat] = useState<Target | null>(() => parseHash().conv);
-  const [mapNode, setMapNode] = useState<number | null>(() => parseHash().mapNode);
-
-  useEffect(() => {
-    const sync = () => {
-      const { tab, conv, mapNode } = parseHash();
-      setTab(tab);
-      if (conv) setRequestedChat(conv);
-      setMapNode(mapNode);
-    };
-    window.addEventListener("hashchange", sync);
-    const stop = onNotificationOpen((hash) => {
-      location.hash = hash;
-    });
-    return () => {
-      window.removeEventListener("hashchange", sync);
-      stop();
-    };
-  }, []);
-  const go = (id: TabId) => {
-    location.hash = id;
-    setTab(id);
-  };
+  const { page, conv, mapNode } = useRoute();
+  const wide = useMediaQuery("(min-width: 768px)");
+  useEffect(
+    () =>
+      onNotificationOpen((hash) => {
+        location.hash = hash;
+      }),
+    [],
+  );
 
   const { ticks, bump } = useTicks();
   const status = useResource<StatusT>(() => api.status(), [ticks.status]);
   const { prefs } = usePrefs();
-  const channels = useResource<Channel[]>(() => api.channels(), [status.data?.upstream.config_captured_at]);
-  // The conversation on screen, so a message there does not also ping.
-  const [viewing, setViewing] = useState<string | null>(null);
-
-  const openDm = useCallback((n: Node) => {
-    setRequestedChat({ kind: "dm", node: n.node_num, name: n.short_name || n.long_name || n.node_id });
-    location.hash = "messages";
-    setTab("messages");
-  }, []);
+  const configAt = status.data?.upstream.config_captured_at;
+  const convos = useResource<Conversations>(() => api.conversations(), [ticks.conversations, configAt]);
+  const up = status.data?.upstream;
 
   // The live handler reads these through a ref: it is registered once.
-  const live = useRef({ myNum: null as number | null, muted: [] as string[], channels: [] as Channel[], viewing });
+  const live = useRef({ myNum: null as number | null, muted: [] as string[], channels: [] as Channel[], viewing: "" });
   live.current = {
-    myNum: status.data?.upstream.my_node_num ?? null,
+    myNum: up?.my_node_num ?? null,
     muted: prefs?.muted ?? [],
-    channels: channels.data ?? [],
-    viewing: tab === "messages" ? viewing : null,
+    channels: convos.data?.channels ?? [],
+    // The conversation on screen, so a message there does not also ping.
+    viewing: conv ? convKey(conv) : "",
   };
   const online = useLiveEvents(
     useCallback(
@@ -116,89 +120,124 @@ function Shell() {
     return () => window.clearInterval(id);
   }, [bump]);
 
-  const up = status.data?.upstream;
   const me = up?.my_short_name || up?.my_long_name || up?.my_node_id;
+  const unread = [...(convos.data?.channels ?? []).map((c) => ({ key: `ch:${c.index}`, n: c.unread }))]
+    .concat((convos.data?.direct ?? []).map((d) => ({ key: `dm:${d.node_num}`, n: d.unread })))
+    .filter((c) => !prefs?.muted.includes(c.key) && !prefs?.hidden.includes(c.key))
+    .reduce((sum, c) => sum + c.n, 0);
 
   useEffect(() => {
-    document.title = me ? `${me} · mesh-vnode` : "mesh-vnode";
-  }, [me]);
+    document.title = `${unread ? `(${unread}) ` : ""}${me ? `${me} · ` : ""}mesh-vnode`;
+  }, [me, unread]);
+
+  const problem = status.error
+    ? `The service does not answer: ${status.error}`
+    : up && !up.connected
+      ? "Your node is not reachable. New messages arrive once it is back."
+      : null;
+  // An open chat gets the whole phone screen; its back button leads out.
+  const chatOnly = !wide && conv !== null;
+  const tabs = TABS.map((t) => (
+    <Tab
+      key={t.page}
+      {...t}
+      active={t.page === page || (t.label === "More" && isMore(page))}
+      badge={t.page === "messages" ? unread : 0}
+    />
+  ));
 
   return (
     <TicksContext.Provider value={ticks}>
-      <div
-        className={`mx-auto flex h-full flex-col overflow-x-hidden px-4 ${
-          // Messages and lists read better in a column; the map and the charts
-          // are the two views that actually want the pixels. Capped rather than
-          // unbounded so an ultrawide does not stretch the header across a metre.
-          WIDE_TABS.has(tab) ? "max-w-[1600px]" : "max-w-3xl"
-        }`}
-      >
-        <header className="safe-top flex items-center justify-between gap-3 py-3">
-          <div className="min-w-0">
-            <h1 className="truncate text-base font-semibold text-mist-200" title={up?.my_node_id ?? undefined}>
-              {me ?? "mesh-vnode"}
-              {up?.my_long_name && up.my_short_name && (
-                <span className="ml-2 text-xs font-normal text-mist-400">{up.my_long_name}</span>
-              )}
-            </h1>
-            <p className="truncate text-[11px] text-mist-400">
-              mesh-vnode · {status.data?.counts.texts ?? 0} messages stored
-            </p>
-          </div>
-          <div className="flex shrink-0 items-center gap-1.5">
-            {up?.connected ? <Pill tone="good">node</Pill> : <Pill tone="bad">node</Pill>}
-            {online ? <Pill tone="good">live</Pill> : <Pill tone="warn">live</Pill>}
-            <button
-              onClick={() => go("settings")}
-              aria-label="Settings"
-              title="Settings"
-              className={`ml-1 rounded-full p-1.5 text-base leading-none ${
-                tab === "settings" ? "bg-accent-400/15 text-accent-400" : "text-mist-400 hover:text-mist-200"
-              }`}
-            >
-              ⚙
-            </button>
-          </div>
-        </header>
+      <div className="flex h-full flex-col">
+        {!chatOnly && (
+          <header className="safe-top shrink-0 px-4">
+            <div className="flex h-12 items-center gap-6 md:h-14">
+              <NodeName status={status.data} live={online} />
+              {wide && <nav className="flex gap-1">{tabs}</nav>}
+            </div>
+          </header>
+        )}
+        {problem && (
+          <p role="alert" className="mx-4 mb-2 shrink-0 rounded-lg bg-alert-400/15 px-3 py-2 text-xs text-alert-400">
+            {problem}
+          </p>
+        )}
 
-        <nav className="mb-3 flex gap-1 rounded-xl border border-ink-700 bg-ink-900/80 p-1">
-          {TABS.map((t) => (
-            <button
-              key={t.id}
-              onClick={() => go(t.id)}
-              className={`min-w-0 flex-1 truncate rounded-lg px-1.5 py-2 text-xs font-medium transition ${
-                tab === t.id ? "bg-accent-400/15 text-accent-400" : "text-mist-400 hover:text-mist-200"
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </nav>
-
-        <main className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-4">
-          {status.error && (
-            <div className="mb-3 rounded-lg border border-alert-400/40 bg-alert-400/10 px-3 py-2 text-xs text-alert-400">
-              API unreachable: {status.error}
+        <main className={`min-h-0 flex-1 ${chatOnly ? "safe-top px-3" : page === "map" ? "" : "px-3 md:px-4 md:pb-4"}`}>
+          {page === "messages" && (
+            <Messages convos={convos.data} myNodeNum={up?.my_node_num ?? null} open={conv} wide={wide} />
+          )}
+          {page === "map" && (
+            <Suspense fallback={<Empty>Loading map…</Empty>}>
+              <MapView focus={mapNode} />
+            </Suspense>
+          )}
+          {page === "nodes" && <Nodes />}
+          {isMore(page) && (
+            <div className="mx-auto flex h-full max-w-3xl flex-col gap-3">
+              <Segmented options={MORE} value={page} onChange={(p) => (location.hash = p)} />
+              <div className="min-h-0 flex-1 overflow-y-auto pb-4">
+                {page === "telemetry" && (
+                  <Suspense fallback={<Empty>Loading charts…</Empty>}>
+                    <Telemetry />
+                  </Suspense>
+                )}
+                {page === "status" && <Status status={status.data} />}
+                {page === "settings" && <Settings status={status.data} />}
+              </div>
             </div>
           )}
-          {tab === "messages" && (
-            <Messages myNodeNum={up?.my_node_num ?? null} requested={requestedChat} onViewing={setViewing} />
-          )}
-          {tab === "nodes" && <Nodes onMessage={openDm} onShowOnMap={(n) => (location.hash = `map/${n.node_num}`)} />}
-          {tab === "map" && (
-            <Suspense fallback={<Empty>Loading map…</Empty>}>
-              <MapView onMessage={openDm} focus={mapNode} />
-            </Suspense>
-          )}
-          {tab === "telemetry" && (
-            <Suspense fallback={<Empty>Loading charts…</Empty>}>
-              <Telemetry />
-            </Suspense>
-          )}
-          {tab === "status" && <Status status={status.data} />}
-          {tab === "settings" && <Settings status={status.data} channels={channels.data ?? []} />}
         </main>
+
+        {!wide && !chatOnly && (
+          <nav className="safe-bottom shrink-0 border-t border-ink-800 bg-ink-900">
+            <div className="flex">{tabs}</div>
+          </nav>
+        )}
       </div>
     </TicksContext.Provider>
+  );
+}
+
+function Tab({
+  page,
+  label,
+  icon,
+  active,
+  badge,
+}: {
+  page: Page;
+  label: string;
+  icon: IconName;
+  active: boolean;
+  badge: number;
+}) {
+  return (
+    <a
+      href={`#${page}`}
+      aria-current={active ? "page" : undefined}
+      className={`relative flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] font-medium md:flex-row md:gap-2 md:rounded-lg md:px-3 md:text-sm ${
+        active ? "text-accent-400 md:bg-ink-800" : "text-mist-400 hover:text-mist-100"
+      }`}
+    >
+      <Icon name={icon} />
+      {label}
+      <UnreadBadge count={badge} className="absolute left-1/2 top-0.5 ml-1.5 md:static md:ml-0" />
+    </a>
+  );
+}
+
+function NodeName({ status, live }: { status: StatusT | null; live: boolean }) {
+  const up = status?.upstream;
+  const [tone, state] = !up?.connected
+    ? ["bg-alert-400", "node not connected"]
+    : live
+      ? ["bg-signal-400", "connected"]
+      : ["bg-warn-400", "no live updates, refreshing every 30 s"];
+  return (
+    <h1 className="flex min-w-0 items-center gap-2 text-sm font-semibold text-mist-100" title={state}>
+      <span className={`h-2 w-2 shrink-0 rounded-full ${tone}`} role="img" aria-label={state} />
+      <span className="truncate">{up?.my_long_name || up?.my_short_name || up?.my_node_id || "mesh-vnode"}</span>
+    </h1>
   );
 }

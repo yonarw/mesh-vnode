@@ -1,6 +1,6 @@
 import { api, useResource, type EventRow, type KnownClient, type Status as StatusT } from "../api";
 import { useTick } from "../live";
-import { Card, Empty, Pill, Stat, relTime } from "../ui";
+import { Button, Card, Empty, Pill, Stat, relTime } from "../ui";
 
 export default function Status({ status }: { status: StatusT | null }) {
   const tick = useTick("status");
@@ -16,7 +16,7 @@ export default function Status({ status }: { status: StatusT | null }) {
         title="Upstream node"
         right={up.connected ? <Pill tone="good">connected</Pill> : <Pill tone="bad">disconnected</Pill>}
       >
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
           <Stat
             label="Node"
             value={
@@ -43,26 +43,25 @@ export default function Status({ status }: { status: StatusT | null }) {
       </Card>
 
       <Card title="Store">
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          <Stat label="Text messages" value={status.counts.texts} tone="good" />
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+          <Stat label="Text messages" value={status.counts.texts} />
           <Stat label="Packets" value={status.counts.packets} />
           <Stat label="Nodes" value={status.counts.nodes} />
           <Stat label="Telemetry" value={status.counts.telemetry} />
         </div>
       </Card>
 
-      <Card title="Virtual node" right={<Pill tone="accent">{status.vnode.listen}</Pill>}>
-        <div className="mb-3 flex flex-wrap gap-1.5">
-          <Pill>v{status.version}</Pill>
-          <Pill>replay: {status.vnode.replay_mode}</Pill>
-          <Pill>client key: {status.vnode.client_key_mode}</Pill>
-        </div>
+      <Card title="Virtual node">
+        <p className="mb-3 text-xs text-mist-400">
+          Listening on <span className="font-mono">{status.vnode.listen}</span> · version {status.version} · replay{" "}
+          {status.vnode.replay_mode} · apps told apart by {status.vnode.client_key_mode}
+        </p>
         {status.vnode.clients.length === 0 ? (
           <p className="text-sm text-mist-400">No app connected right now.</p>
         ) : (
           <ul className="space-y-2">
             {status.vnode.clients.map((c) => (
-              <li key={c.id} className="rounded-lg border border-ink-700 bg-ink-800/60 px-3 py-2 text-xs">
+              <li key={c.id} className="rounded-lg bg-ink-800 px-3 py-2 text-xs">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-mono text-mist-200">{c.peer}</span>
                   {c.live ? <Pill tone="good">live</Pill> : <Pill tone="warn">handshake</Pill>}
@@ -76,7 +75,7 @@ export default function Status({ status }: { status: StatusT | null }) {
         )}
       </Card>
 
-      <Card title="Known clients" right={<Pill>max seq {clients.data?.max_seq ?? 0}</Pill>}>
+      <Card title="Known clients">
         {!clients.data?.known.length ? (
           <p className="text-sm text-mist-400">Nothing has connected yet.</p>
         ) : (
@@ -84,7 +83,7 @@ export default function Status({ status }: { status: StatusT | null }) {
             {clients.data.known.map((c: KnownClient) => (
               <li
                 key={c.client_key}
-                className="flex items-center justify-between gap-3 rounded-lg border border-ink-700 bg-ink-800/60 px-3 py-2 text-xs"
+                className="flex items-center justify-between gap-3 rounded-lg bg-ink-800 px-3 py-2 text-xs"
               >
                 <div className="min-w-0">
                   <div className="truncate font-mono text-mist-200">{c.client_key}</div>
@@ -92,16 +91,15 @@ export default function Status({ status }: { status: StatusT | null }) {
                     cursor {c.last_seq} · {c.connects} connects · {c.replayed} replayed · {relTime(c.last_seen)}
                   </div>
                 </div>
-                <button
+                <Button
                   onClick={async () => {
                     await api.resetCursor(c.client_key);
                     void clients.refresh();
                   }}
-                  className="shrink-0 rounded-full border border-warn-400/40 bg-warn-400/10 px-3 py-1 text-[11px] font-medium text-warn-400"
                   title="Rewind this client's cursor so the next connect replays everything"
                 >
                   Reset cursor
-                </button>
+                </Button>
               </li>
             ))}
           </ul>

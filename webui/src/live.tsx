@@ -3,12 +3,13 @@
 
 import { createContext, useCallback, useContext, useState } from "react";
 
-export type Topic = "messages" | "exchanges" | "nodes" | "status" | "telemetry";
+export type Topic = "messages" | "conversations" | "exchanges" | "nodes" | "status" | "telemetry";
 
-const ALL: Topic[] = ["messages", "exchanges", "nodes", "status", "telemetry"];
+const ALL: Topic[] = ["messages", "conversations", "exchanges", "nodes", "status", "telemetry"];
 
 const BY_EVENT: Record<string, Topic[]> = {
-  packet: ["messages", "status"],
+  packet: ["messages", "conversations", "status"],
+  read: ["conversations"],
   status: ["messages"],
   exchange: ["exchanges"],
   client: ["status"],
